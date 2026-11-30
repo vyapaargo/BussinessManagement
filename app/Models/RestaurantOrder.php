@@ -21,6 +21,11 @@ class RestaurantOrder extends Model
         return $this->belongsTo(RestaurantTable::class, 'restaurant_table_id');
     }
 
+    public function invoice()
+    {
+        return $this->belongsTo(Invoice::class);
+    }
+
     /**
      * Generate a guaranteed unique order number for an organization/location.
      */

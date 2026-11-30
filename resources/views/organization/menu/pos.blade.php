@@ -814,9 +814,14 @@ function waiterPos() {
                     const tableIndex = this.tables.findIndex(t => t.id === tableId);
                     
                     if (data.active_orders && data.active_orders.length > 0) {
+                        const totalCombined = data.active_orders.reduce((sum, o) => sum + (parseFloat(o.total) || 0), 0);
+                        const subtotalCombined = data.active_orders.reduce((sum, o) => sum + (parseFloat(o.subtotal) || 0), 0);
                         if(tableIndex > -1) {
                             this.tables[tableIndex].is_occupied = true;
-                            this.tables[tableIndex].active_order = data.active_orders[0];
+                            let combinedOrder = { ...data.active_orders[0] };
+                            combinedOrder.total = totalCombined;
+                            combinedOrder.subtotal = subtotalCombined;
+                            this.tables[tableIndex].active_order = combinedOrder;
                         }
                         
                         this.activeOrderIds = data.active_orders.map(o => o.id);

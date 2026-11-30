@@ -189,6 +189,17 @@
                 $grossSgst = isset($allOrders) ? $allOrders->sum('sgst') : $order->sgst;
                 $cgstPercent = (float)($order->organization->cgst_percent ?? 0);
                 $sgstPercent = (float)($order->organization->sgst_percent ?? 0);
+
+                // Calculate gross grand total accurately across all combined orders or associated invoice
+                $invoiceDiscount = ($order->invoice) ? (float)$order->invoice->discount : 0;
+                $grossGrandTotal = isset($allOrders) ? $allOrders->sum('total') : $order->total;
+                if ($order->invoice && $order->invoice->grand_total > 0) {
+                    $grossGrandTotal = (float)$order->invoice->grand_total;
+                } elseif ($invoiceDiscount > 0) {
+                    $grossGrandTotal = max(0, $grossGrandTotal - $invoiceDiscount);
+                }
+
+                $isFullyPaid = isset($allOrders) ? $allOrders->every(fn($o) => $o->payment_status === 'Paid') : ($order->payment_status === 'Paid');
             @endphp
             @foreach($itemsToPrint as $item)
             <tr>
@@ -221,14 +232,20 @@
             <td class="text-right">₹{{ number_format($grossSgst, 2) }}</td>
         </tr>
         @endif
+        @if($invoiceDiscount > 0)
+        <tr>
+            <td class="text-left">Discount:</td>
+            <td class="text-right">-₹{{ number_format($invoiceDiscount, 2) }}</td>
+        </tr>
+        @endif
         <tr>
             <td class="text-left header-title" style="font-size: {{ $is58mm ? '11px' : '13px' }};">GRAND TOTAL:</td>
-            <td class="text-right header-title" style="font-size: {{ $is58mm ? '12px' : '14px' }};">₹{{ number_format($order->total, 2) }}</td>
+            <td class="text-right header-title" style="font-size: {{ $is58mm ? '12px' : '14px' }};">₹{{ number_format($grossGrandTotal, 2) }}</td>
         </tr>
         <tr>
             <td class="text-left bold">Payment Status:</td>
             <td class="text-right bold">
-                @if($order->payment_status === 'Paid')
+                @if($isFullyPaid)
                     <span class="status-badge paid-badge">PAID ✅</span>
                 @else
                     <span class="status-badge pending-badge">PENDING ⏳</span>
@@ -239,7 +256,7 @@
 
     <div class="divider"></div>
 
-    @if($order->payment_status === 'Paid')
+    @if($isFullyPaid)
         <div class="text-center" style="margin: {{ $is58mm ? '5px 0' : '8px 0' }}; padding: {{ $is58mm ? '4px' : '6px' }}; border: 1.5px solid #000000; border-radius: 4px; background: #ffffff;">
             <div style="font-size: {{ $is58mm ? '10px' : '12px' }}; font-weight: 900; color: #000000 !important; text-transform: uppercase;">✅ FULLY PAID</div>
             <div style="font-size: {{ $is58mm ? '8.5px' : '9.5px' }}; font-weight: bold; color: #000000 !important; margin-top: 2px;">AMOUNT DUE: ₹0.00 (NO PAYMENT REQUIRED)</div>
@@ -247,12 +264,12 @@
     @else
         @php
             $orgUpi = $order->organization->upi_id ?? 'pay@upi';
-            $orderUpiString = "upi://pay?pa=" . rawurlencode($orgUpi) . "&pn=" . rawurlencode($order->organization->name ?? 'POS') . "&am=" . number_format($order->total, 2, '.', '') . "&cu=INR&tn=" . rawurlencode('Order #' . $order->order_number);
+            $orderUpiString = "upi://pay?pa=" . rawurlencode($orgUpi) . "&pn=" . rawurlencode($order->organization->name ?? 'POS') . "&am=" . number_format($grossGrandTotal, 2, '.', '') . "&cu=INR&tn=" . rawurlencode('Order #' . $order->order_number);
         @endphp
 
         <div class="text-center" style="margin-top: 4px;">
             <div style="font-size: {{ $is58mm ? '8.5px' : '9.5px' }}; font-weight: 900; color: #000000 !important; text-transform: uppercase;">SCAN TO PAY EXACT BILL AMOUNT</div>
-            <div style="font-size: {{ $is58mm ? '12px' : '14px' }}; font-weight: 900; margin-top: 2px; color: #000000 !important;">₹{{ number_format($order->total, 2) }}</div>
+            <div style="font-size: {{ $is58mm ? '12px' : '14px' }}; font-weight: 900; margin-top: 2px; color: #000000 !important;">₹{{ number_format($grossGrandTotal, 2) }}</div>
             <div style="display: flex; justify-content: center; margin: 4px 0;">
                 {!! \SimpleSoftwareIO\QrCode\Facades\QrCode::size($is58mm ? 75 : 90)->margin(0)->generate($orderUpiString) !!}
             </div>

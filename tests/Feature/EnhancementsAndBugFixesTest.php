@@ -523,4 +523,110 @@ class EnhancementsAndBugFixesTest extends TestCase
         $response80->assertSee('80mm auto');
         $this->assertEquals('Unpaid', $order->fresh()->payment_status);
     }
+
+    public function test_table_aggregates_totals_correctly_when_additional_kot_items_are_added()
+    {
+        $org = Organization::create(['name' => 'Restro Hub', 'is_active' => true]);
+        $user = User::factory()->create(['organization_id' => $org->id]);
+        $role = Role::create(['name' => 'Organization Admin', 'organization_id' => $org->id]);
+        $user->roles()->attach($role);
+
+        $loc = Location::create(['organization_id' => $org->id, 'name' => 'Main Outlet', 'is_active' => true]);
+        $table = \App\Models\RestaurantTable::create([
+            'organization_id' => $org->id,
+            'location_id' => $loc->id,
+            'name' => 'T4',
+            'is_active' => true,
+        ]);
+
+        $category = \App\Models\MenuCategory::create([
+            'organization_id' => $org->id,
+            'location_id' => $loc->id,
+            'name' => 'Main Course',
+        ]);
+        $item1 = \App\Models\MenuItem::create([
+            'menu_category_id' => $category->id,
+            'name' => 'Dal Tadka',
+            'price' => 120,
+        ]);
+        $item2 = \App\Models\MenuItem::create([
+            'menu_category_id' => $category->id,
+            'name' => 'Ghee',
+            'price' => 20,
+        ]);
+        $item3 = \App\Models\MenuItem::create([
+            'menu_category_id' => $category->id,
+            'name' => 'Ghee Ghol',
+            'price' => 80,
+        ]);
+
+        // 1st KOT: Dal Tadka x 3 = 360
+        $order1 = \App\Models\RestaurantOrder::create([
+            'organization_id' => $org->id,
+            'location_id' => $loc->id,
+            'restaurant_table_id' => $table->id,
+            'order_number' => 'TKN-51-7',
+            'customer_name' => 'Guest',
+            'subtotal' => 360,
+            'tax' => 0,
+            'total' => 360,
+            'payment_status' => 'Pending',
+            'status' => 'Received',
+        ]);
+        \App\Models\RestaurantOrderItem::create([
+            'restaurant_order_id' => $order1->id,
+            'menu_item_id' => $item1->id,
+            'name_snapshot' => 'Dal Tadka',
+            'price_snapshot' => 120,
+            'quantity' => 3,
+            'total' => 360,
+        ]);
+
+        // 2nd KOT: Ghee x 3 (60) + Ghee Ghol x 2 (160) = 220
+        $order2 = \App\Models\RestaurantOrder::create([
+            'organization_id' => $org->id,
+            'location_id' => $loc->id,
+            'restaurant_table_id' => $table->id,
+            'order_number' => 'TKN-51-8',
+            'customer_name' => 'Guest',
+            'subtotal' => 220,
+            'tax' => 0,
+            'total' => 220,
+            'payment_status' => 'Pending',
+            'status' => 'Received',
+        ]);
+        \App\Models\RestaurantOrderItem::create([
+            'restaurant_order_id' => $order2->id,
+            'menu_item_id' => $item2->id,
+            'name_snapshot' => 'Ghee',
+            'price_snapshot' => 20,
+            'quantity' => 3,
+            'total' => 60,
+        ]);
+        \App\Models\RestaurantOrderItem::create([
+            'restaurant_order_id' => $order2->id,
+            'menu_item_id' => $item3->id,
+            'name_snapshot' => 'Ghee Ghol',
+            'price_snapshot' => 80,
+            'quantity' => 2,
+            'total' => 160,
+        ]);
+
+        // Check tables status API returns combined total (360 + 220 = 580)
+        $this->actingAs($user)->withSession(['active_location_id' => $loc->id]);
+        $statusResponse = $this->get(route('organization.menu.pos.tables-status'));
+        $statusResponse->assertStatus(200);
+        $statusData = $statusResponse->json();
+
+        $t4Data = collect($statusData)->firstWhere('name', 'T4');
+        $this->assertNotNull($t4Data);
+        $this->assertTrue($t4Data['is_occupied']);
+        $this->assertEquals(580, (float)$t4Data['active_order']['total']);
+
+        // Check print receipt produces Grand Total 580
+        $receiptResponse = $this->get(route('organization.menu.pos.orders.print-receipt', $order1));
+        $receiptResponse->assertStatus(200);
+        $receiptResponse->assertSee('₹580.00');
+        $receiptResponse->assertDontSee('GRAND TOTAL:</td>' . "\n" . '            <td class="text-right header-title" style="font-size: 14px;">₹360.00</td>');
+    }
 }

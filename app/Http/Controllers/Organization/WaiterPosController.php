@@ -33,16 +33,25 @@ class WaiterPosController extends Controller
             ->orderBy('name')
             ->get()
             ->map(function ($table) use ($orgId, $locationId) {
-                $activeOrder = RestaurantOrder::with('items')
+                $activeOrders = RestaurantOrder::with('items')
                     ->where('organization_id', $orgId)
                     ->where('location_id', $locationId)
                     ->where('restaurant_table_id', $table->id)
                     ->whereNotIn('status', ['Cancelled', 'Completed'])
-                    ->latest()
-                    ->first();
+                    ->oldest()
+                    ->get();
 
-                $table->active_order = $activeOrder;
-                $table->is_occupied = $activeOrder ? true : false;
+                if ($activeOrders->isNotEmpty()) {
+                    $primaryOrder = $activeOrders->first();
+                    // Aggregate combined total & subtotal across all active KOT orders for this table
+                    $primaryOrder->total = (float) $activeOrders->sum('total');
+                    $primaryOrder->subtotal = (float) $activeOrders->sum('subtotal');
+                    $table->active_order = $primaryOrder;
+                    $table->is_occupied = true;
+                } else {
+                    $table->active_order = null;
+                    $table->is_occupied = false;
+                }
                 return $table;
             });
 
@@ -73,16 +82,24 @@ class WaiterPosController extends Controller
             ->orderBy('name')
             ->get()
             ->map(function ($table) use ($orgId, $locationId) {
-                $activeOrder = RestaurantOrder::with('items')
+                $activeOrders = RestaurantOrder::with('items')
                     ->where('organization_id', $orgId)
                     ->where('location_id', $locationId)
                     ->where('restaurant_table_id', $table->id)
                     ->whereNotIn('status', ['Cancelled', 'Completed'])
-                    ->latest()
-                    ->first();
+                    ->oldest()
+                    ->get();
 
-                $table->active_order = $activeOrder;
-                $table->is_occupied = $activeOrder ? true : false;
+                if ($activeOrders->isNotEmpty()) {
+                    $primaryOrder = $activeOrders->first();
+                    $primaryOrder->total = (float) $activeOrders->sum('total');
+                    $primaryOrder->subtotal = (float) $activeOrders->sum('subtotal');
+                    $table->active_order = $primaryOrder;
+                    $table->is_occupied = true;
+                } else {
+                    $table->active_order = null;
+                    $table->is_occupied = false;
+                }
                 return $table;
             });
 
@@ -362,13 +379,21 @@ class WaiterPosController extends Controller
         $orgId = auth()->user()->organization_id;
         abort_if($order->organization_id !== $orgId, 403);
 
-        $order->load(['items', 'table', 'organization', 'location']);
+        $order->load(['items', 'table', 'organization', 'location', 'invoice']);
         
-        // Fetch all orders from the same invoice to combine their items on the receipt
+        // Fetch all orders from the same invoice or same active table to combine items and totals on receipt
         $allOrders = collect([$order]);
         if ($order->invoice_id) {
             $otherOrders = RestaurantOrder::with('items')
                 ->where('invoice_id', $order->invoice_id)
+                ->where('id', '!=', $order->id)
+                ->get();
+            $allOrders = $allOrders->concat($otherOrders);
+        } elseif ($order->restaurant_table_id) {
+            $otherOrders = RestaurantOrder::with('items')
+                ->where('organization_id', $orgId)
+                ->where('restaurant_table_id', $order->restaurant_table_id)
+                ->whereNotIn('status', ['Cancelled', 'Completed'])
                 ->where('id', '!=', $order->id)
                 ->get();
             $allOrders = $allOrders->concat($otherOrders);

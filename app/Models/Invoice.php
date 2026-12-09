@@ -15,7 +15,13 @@ class Invoice extends Model
         'invoice_date' => 'date',
         'due_date' => 'date',
         'email_sent_at' => 'datetime',
+        'is_gst' => 'boolean',
     ];
+
+    public function restaurantOrders()
+    {
+        return $this->hasMany(RestaurantOrder::class);
+    }
 
     public function client()
     {
@@ -39,6 +45,9 @@ class Invoice extends Model
 
     public function getEffectiveCgstAttribute()
     {
+        if ($this->is_gst === false || $this->bill_type === 'non_gst') {
+            return 0;
+        }
         if (isset($this->cgst) && (float)$this->cgst > 0) {
             return (float) $this->cgst;
         }
@@ -54,6 +63,9 @@ class Invoice extends Model
 
     public function getEffectiveSgstAttribute()
     {
+        if ($this->is_gst === false || $this->bill_type === 'non_gst') {
+            return 0;
+        }
         if (isset($this->sgst) && (float)$this->sgst > 0) {
             return (float) $this->sgst;
         }

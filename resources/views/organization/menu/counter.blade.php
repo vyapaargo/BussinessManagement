@@ -684,6 +684,9 @@
             <div class="bg-slate-900 text-white rounded-xl p-4 text-center border border-slate-800 shadow-inner">
                 <div class="text-[11px] text-amber-400 uppercase tracking-wider font-extrabold">Final Amount Payable</div>
                 <div class="text-3xl font-black font-mono text-white mt-1">₹<span x-text="modalGrandTotal.toFixed(2)"></span></div>
+                <div class="text-[10px] text-slate-300 font-bold mt-1" x-show="cgstPercent + sgstPercent > 0">
+                    With GST: ₹<span x-text="modalGstTotal.toFixed(2)"></span> &nbsp;|&nbsp; Without GST: ₹<span x-text="modalNonGstTotal.toFixed(2)"></span>
+                </div>
             </div>
 
             <div class="space-y-4">
@@ -783,13 +786,20 @@
                 </div>
             </div>
 
-            <div class="flex gap-2 pt-2">
-                <button type="button" @click="confirmSettle()" :disabled="loading" 
-                        class="flex-1 py-3 bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-slate-950 font-extrabold rounded-lg text-xs sm:text-sm transition shadow-xs flex justify-center items-center gap-2 cursor-pointer">
-                    <span x-show="!loading">✓ Print & Settle Bill (Enter)</span>
-                    <span x-show="loading">Processing...</span>
-                </button>
-                <button type="button" @click="settleModalOpen = false" class="py-3 px-4 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 rounded-lg text-xs font-bold cursor-pointer">Cancel</button>
+            <div class="space-y-2 pt-2">
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" @click="confirmSettle('gst')" :disabled="loading" 
+                            class="py-3 px-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-lg text-xs transition shadow-xs flex justify-center items-center gap-1.5 cursor-pointer">
+                        <span x-show="!loading">🧾 GST Bill</span>
+                        <span x-show="loading">Processing...</span>
+                    </button>
+                    <button type="button" @click="confirmSettle('non_gst')" :disabled="loading" 
+                            class="py-3 px-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold rounded-lg text-xs transition shadow-xs flex justify-center items-center gap-1.5 cursor-pointer">
+                        <span x-show="!loading">📄 Without GST Bill</span>
+                        <span x-show="loading">Processing...</span>
+                    </button>
+                </div>
+                <button type="button" @click="settleModalOpen = false" class="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 rounded-lg text-xs font-bold cursor-pointer">Cancel</button>
             </div>
         </div>
     </div>
@@ -1066,6 +1076,15 @@ function counterBilling() {
         
         // Modal State
         settleModalOpen: false,
+        billType: 'gst',
+        get modalGstTotal() {
+            let base = this.orderToSettle === 'current_cart' ? this.cartTotal : parseFloat(this.orderToSettle?.total || 0);
+            return Math.max(0, base - (this.discount || 0));
+        },
+        get modalNonGstTotal() {
+            let sub = this.orderToSettle === 'current_cart' ? this.cartSubtotal : parseFloat(this.orderToSettle?.subtotal || 0);
+            return Math.max(0, sub - (this.discount || 0));
+        },
         shortcutsModalOpen: false,
         printerModalOpen: false,
         printerPaperSize: localStorage.getItem('pos_printer_paper_size') || '80mm',
@@ -1500,7 +1519,8 @@ function counterBilling() {
             this.confirmSettle();
         },
 
-        confirmSettle() {
+        confirmSettle(selectedBillType = 'gst') {
+            this.billType = selectedBillType;
             if (this.orderToSettle === 'current_cart') {
                 this.loading = true;
                 const payload = {
@@ -1563,7 +1583,7 @@ function counterBilling() {
             fetch(`/organization/menu/counter/orders/${orderId}/settle`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'Accept': 'application/json' },
-                body: JSON.stringify({ payment_method: this.paymentMethod, discount: this.discount })
+                body: JSON.stringify({ payment_method: this.paymentMethod, discount: this.discount, bill_type: this.billType })
             })
             .then(res => res.json())
             .then(data => {

@@ -18,4 +18,9 @@ class MenuItemVariant extends Model
     {
         return $this->belongsTo(MenuItem::class, 'menu_item_id');
     }
+
+    public function ingredients()
+    {
+        return $this->hasMany(MenuItemIngredient::class, 'menu_item_variant_id');
+    }
 }

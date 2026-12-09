@@ -11,6 +11,7 @@ use App\Models\MenuItem;
 use App\Models\MenuItemVariant;
 use App\Services\LocationManager;
 use App\Services\InvoiceService;
+use App\Services\RestaurantStockService;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -118,6 +119,7 @@ class CounterBillingController extends Controller
                         'special_notes' => $request->notes,
                     ]);
                 } else {
+                    RestaurantStockService::restoreForOrder($order, 'Counter order updated');
                     $order->update([
                         'customer_name' => $request->customer_name ?? $order->customer_name,
                         'customer_phone' => $request->customer_phone ?? $order->customer_phone,
@@ -181,6 +183,8 @@ class CounterBillingController extends Controller
                     'total' => $grandTotal
                 ]);
 
+                RestaurantStockService::deductForOrder($order);
+
                 return $order;
             });
 
@@ -206,15 +210,33 @@ class CounterBillingController extends Controller
 
         $request->validate([
             'payment_method' => 'required|in:Cash,UPI,Card',
-            'discount' => 'nullable|numeric|min:0'
+            'discount' => 'nullable|numeric|min:0',
+            'bill_type' => 'nullable|in:gst,non_gst',
         ]);
 
         try {
             DB::transaction(function () use ($order, $request, $orgId) {
                 $discount = floatval($request->discount ?? 0);
-                $finalTotal = max(0, $order->total - $discount);
+                $billType = $request->input('bill_type', 'gst');
+                $isGst = $billType !== 'non_gst';
+
+                $org = \App\Models\Organization::find($orgId);
+                $cgstPercent = ($isGst && $org) ? (float) $org->cgst_percent : 0;
+                $sgstPercent = ($isGst && $org) ? (float) $org->sgst_percent : 0;
+
+                $sub = (float) $order->subtotal;
+                $cgstAmt = $isGst ? round(($sub * $cgstPercent) / 100, 2) : 0;
+                $sgstAmt = $isGst ? round(($sub * $sgstPercent) / 100, 2) : 0;
+                $taxAmt = $cgstAmt + $sgstAmt;
+                $grossTotal = round($sub + $taxAmt, 2);
+                $finalTotal = max(0, $grossTotal - $discount);
 
                 $order->update([
+                    'bill_type' => $billType,
+                    'is_gst' => $isGst,
+                    'cgst' => $cgstAmt,
+                    'sgst' => $sgstAmt,
+                    'tax' => $taxAmt,
                     'payment_status' => 'Paid',
                     'status' => 'Completed',
                     'total' => $finalTotal
@@ -237,10 +259,13 @@ class CounterBillingController extends Controller
                             'organization_id' => $orgId,
                             'location_id' => $order->location_id,
                             'client_id' => null,
+                            'bill_type' => $billType,
+                            'is_gst' => $isGst,
                             'invoice_date' => now()->toDateString(),
                             'items' => $invoiceItems,
                             'discount' => $discount,
                             'amount_paid' => $finalTotal,
+                            'payment_method' => $request->payment_method,
                             'status' => 'Paid',
                             'notes' => "Counter Order #{$order->order_number} ({$order->customer_name})"
                         ];
@@ -271,11 +296,12 @@ class CounterBillingController extends Controller
         $orgId = auth()->user()->organization_id;
         abort_if($order->organization_id !== $orgId, 403);
 
+        RestaurantStockService::restoreForOrder($order, 'Counter order cancelled');
         $order->update(['status' => 'Cancelled']);
 
         return response()->json([
             'success' => true,
-            'message' => 'Order cancelled.'
+            'message' => 'Order cancelled and stock restored.'
         ]);
     }
 }

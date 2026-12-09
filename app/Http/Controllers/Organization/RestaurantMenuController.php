@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\MenuCategory;
 use App\Models\MenuItem;
+use App\Models\MenuItemIngredient;
 use App\Models\MenuItemVariant;
+use App\Models\RestaurantIngredient;
 
 class RestaurantMenuController extends Controller
 {
@@ -20,13 +22,19 @@ class RestaurantMenuController extends Controller
         }
 
         $categories = MenuCategory::with(['items' => function($q) {
-            $q->with('variants')->orderBy('sort_order');
+            $q->with(['variants', 'ingredients.ingredient'])->orderBy('sort_order');
         }])->where('organization_id', $orgId)
           ->where('location_id', $locationId)
           ->orderBy('sort_order')
           ->get();
 
-        return view('organization.menu.index', compact('categories'));
+        $stockIngredients = RestaurantIngredient::where('organization_id', $orgId)
+            ->where('location_id', $locationId)
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get();
+
+        return view('organization.menu.index', compact('categories', 'stockIngredients'));
     }
 
     public function storeCategory(Request $request)
@@ -214,5 +222,50 @@ class RestaurantMenuController extends Controller
 
         $item->delete();
         return back()->with('success', 'Item deleted.');
+    }
+
+    public function saveRecipe(Request $request, MenuItem $item)
+    {
+        $orgId = auth()->user()->organization_id;
+        if ($item->category->organization_id !== $orgId) {
+            abort(403, 'Unauthorized action.');
+        }
+
+        $validated = $request->validate([
+            'menu_item_variant_id' => 'nullable|exists:menu_item_variants,id',
+            'ingredients' => 'nullable|array',
+            'ingredients.*.restaurant_ingredient_id' => 'required|exists:restaurant_ingredients,id',
+            'ingredients.*.quantity' => 'required|numeric|gt:0',
+            'ingredients.*.unit' => 'required|in:kg,gm,l,ml,pcs',
+        ]);
+
+        $variantId = $validated['menu_item_variant_id'] ?? null;
+        if ($variantId) {
+            $variantExists = $item->variants()->where('id', $variantId)->exists();
+            abort_unless($variantExists, 403);
+        }
+
+        MenuItemIngredient::where('menu_item_id', $item->id)
+            ->when($variantId, fn($q) => $q->where('menu_item_variant_id', $variantId), fn($q) => $q->whereNull('menu_item_variant_id'))
+            ->delete();
+
+        foreach ($validated['ingredients'] ?? [] as $row) {
+            $ing = RestaurantIngredient::where('id', $row['restaurant_ingredient_id'])
+                ->where('organization_id', $orgId)
+                ->first();
+            if (!$ing) {
+                continue;
+            }
+
+            MenuItemIngredient::create([
+                'menu_item_id' => $item->id,
+                'menu_item_variant_id' => $variantId,
+                'restaurant_ingredient_id' => $ing->id,
+                'quantity' => (float) $row['quantity'],
+                'unit' => $row['unit'],
+            ]);
+        }
+
+        return back()->with('success', "Recipe ingredients saved for '{$item->name}'.");
     }
 }

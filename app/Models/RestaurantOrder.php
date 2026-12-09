@@ -11,6 +11,11 @@ class RestaurantOrder extends Model
 
     protected $guarded = ['id'];
 
+    protected $casts = [
+        'is_gst' => 'boolean',
+        'stock_deducted' => 'boolean',
+    ];
+
     public function items()
     {
         return $this->hasMany(RestaurantOrderItem::class);

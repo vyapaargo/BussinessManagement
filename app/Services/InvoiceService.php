@@ -12,6 +12,35 @@ use App\Services\LocationManager;
 class InvoiceService
 {
     /**
+     * Generates the next unique sequential invoice number for a given prefix series.
+     * GST bills (GST-00001) and Non-GST bills (BILL-00001) maintain completely independent counters.
+     */
+    public static function generateNextInvoiceNumber(int $organizationId, string $prefix = 'INV-'): string
+    {
+        $latest = Invoice::where('organization_id', $organizationId)
+            ->where('invoice_number', 'LIKE', $prefix . '%')
+            ->orderBy('id', 'desc')
+            ->first();
+
+        $nextNumber = 1;
+        if ($latest && preg_match('/-(\d+)$/', $latest->invoice_number, $matches)) {
+            $nextNumber = intval($matches[1]) + 1;
+        }
+
+        do {
+            $invoiceNumber = $prefix . str_pad($nextNumber, 5, '0', STR_PAD_LEFT);
+            $exists = Invoice::where('organization_id', $organizationId)
+                ->where('invoice_number', $invoiceNumber)
+                ->exists();
+            if ($exists) {
+                $nextNumber++;
+            }
+        } while ($exists);
+
+        return $invoiceNumber;
+    }
+
+    /**
      * Creates an invoice safely. Only accepts product_id and quantity,
      * recalculates everything server-side.
      */
@@ -26,11 +55,21 @@ class InvoiceService
 
         $createdInvoice = DB::transaction(function () use ($data, $organizationId, $locationId) {
             
-            // 1. Generate Invoice Number
-            $prefix = 'INV-';
-            $latest = Invoice::where('organization_id', $organizationId)->latest('id')->first();
-            $nextId = $latest ? $latest->id + 1 : 1;
-            $invoiceNumber = $prefix . str_pad($nextId, 5, '0', STR_PAD_LEFT);
+            // 1. Determine Bill Type (With GST vs Without GST) & Generate Separate Series Invoice Number
+            $isGst = isset($data['is_gst'])
+                ? (bool) $data['is_gst']
+                : (($data['bill_type'] ?? 'gst') !== 'non_gst');
+            $billType = $isGst ? 'gst' : 'non_gst';
+
+            if (!empty($data['invoice_prefix'])) {
+                $prefix = $data['invoice_prefix'];
+            } elseif (isset($data['bill_type']) || isset($data['is_gst'])) {
+                $prefix = $isGst ? 'GST-' : 'BILL-';
+            } else {
+                $prefix = 'INV-';
+            }
+
+            $invoiceNumber = self::generateNextInvoiceNumber($organizationId, $prefix);
 
             // 2. Initialize totals
             $subtotal = 0;
@@ -40,8 +79,8 @@ class InvoiceService
 
 
             $org = \App\Models\Organization::find($organizationId);
-            $cgstPercent = $org ? (float)$org->cgst_percent : 0;
-            $sgstPercent = $org ? (float)$org->sgst_percent : 0;
+            $cgstPercent = ($isGst && $org) ? (float)$org->cgst_percent : 0;
+            $sgstPercent = ($isGst && $org) ? (float)$org->sgst_percent : 0;
 
             // 3. Process items securely
             foreach ($data['items'] as $item) {
@@ -106,6 +145,8 @@ class InvoiceService
                 'location_id' => $locationId,
                 'client_id' => $data['client_id'] ?? null,
                 'invoice_number' => $invoiceNumber,
+                'bill_type' => $billType,
+                'is_gst' => $isGst,
                 'invoice_date' => $data['invoice_date'] ?? now()->toDateString(),
                 'due_date' => $data['due_date'] ?? now()->addDays(7)->toDateString(),
                 'subtotal' => $subtotal,

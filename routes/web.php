@@ -241,6 +241,26 @@ Route::middleware(['auth', \App\Http\Middleware\LocationContext::class, 'plan.fe
     Route::post('/items', [\App\Http\Controllers\Organization\RestaurantMenuController::class, 'storeItem'])->name('items.store')->middleware('permission:restaurant.menu');
     Route::put('/items/{item}', [\App\Http\Controllers\Organization\RestaurantMenuController::class, 'updateItem'])->name('items.update')->middleware('permission:restaurant.menu');
     Route::delete('/items/{item}', [\App\Http\Controllers\Organization\RestaurantMenuController::class, 'destroyItem'])->name('items.destroy')->middleware('permission:restaurant.menu');
+    Route::post('/items/{item}/recipe', [\App\Http\Controllers\Organization\RestaurantMenuController::class, 'saveRecipe'])->name('items.recipe')->middleware('permission:restaurant.menu');
+
+    // Kitchen / Raw Material Stock Routes
+    Route::middleware('permission:restaurant.menu')->prefix('stock')->name('stock.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Organization\RestaurantStockController::class, 'index'])->name('index');
+        Route::post('/', [\App\Http\Controllers\Organization\RestaurantStockController::class, 'store'])->name('store');
+        Route::put('/{ingredient}', [\App\Http\Controllers\Organization\RestaurantStockController::class, 'update'])->name('update');
+        Route::post('/{ingredient}/adjust', [\App\Http\Controllers\Organization\RestaurantStockController::class, 'adjust'])->name('adjust');
+        Route::delete('/{ingredient}', [\App\Http\Controllers\Organization\RestaurantStockController::class, 'destroy'])->name('destroy');
+        Route::get('/history', [\App\Http\Controllers\Organization\RestaurantStockController::class, 'history'])->name('history');
+    });
+
+    // Restaurant Invoices (View, Edit, Delete)
+    Route::middleware('permission:restaurant.orders')->prefix('invoices')->name('invoices.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Organization\RestaurantInvoiceController::class, 'index'])->name('index');
+        Route::get('/{invoice}', [\App\Http\Controllers\Organization\RestaurantInvoiceController::class, 'show'])->name('show');
+        Route::get('/{invoice}/edit', [\App\Http\Controllers\Organization\RestaurantInvoiceController::class, 'edit'])->name('edit');
+        Route::put('/{invoice}', [\App\Http\Controllers\Organization\RestaurantInvoiceController::class, 'update'])->name('update');
+        Route::delete('/{invoice}', [\App\Http\Controllers\Organization\RestaurantInvoiceController::class, 'destroy'])->name('destroy');
+    });
     
     Route::get('/tables', [\App\Http\Controllers\Organization\TableController::class, 'index'])->name('tables.index')->middleware('permission:restaurant.tables');
     Route::post('/tables', [\App\Http\Controllers\Organization\TableController::class, 'store'])->name('tables.store')->middleware('permission:restaurant.tables');

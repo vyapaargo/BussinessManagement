@@ -214,6 +214,8 @@ class PublicOrderController extends Controller
                 ]);
             }
 
+            \App\Services\RestaurantStockService::deductForOrder($order);
+
             DB::commit();
             session()->forget($cartKey);
 

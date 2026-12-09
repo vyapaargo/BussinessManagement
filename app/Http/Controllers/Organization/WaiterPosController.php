@@ -12,6 +12,7 @@ use App\Models\MenuItem;
 use App\Models\MenuItemVariant;
 use App\Services\LocationManager;
 use App\Services\InvoiceService;
+use App\Services\RestaurantStockService;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -222,6 +223,8 @@ class WaiterPosController extends Controller
                     'total' => $grandTotal
                 ]);
 
+                RestaurantStockService::deductForOrder($order);
+
                 return $order;
             });
 
@@ -248,13 +251,19 @@ class WaiterPosController extends Controller
         $request->validate([
             'payment_status' => 'nullable|in:Paid,Pending',
             'payment_method' => 'nullable|in:Cash,UPI,Card',
-            'discount' => 'nullable|numeric|min:0'
+            'discount' => 'nullable|numeric|min:0',
+            'bill_type' => 'nullable|in:gst,non_gst',
         ]);
 
         try {
             DB::transaction(function () use ($order, $request, $orgId) {
                 $discount = floatval($request->discount ?? 0);
                 $isPaid = $request->payment_status === 'Pending' ? false : true;
+                $billType = $request->input('bill_type', 'gst');
+                $isGst = $billType !== 'non_gst';
+                $org = \App\Models\Organization::find($orgId);
+                $cgstPercent = ($isGst && $org) ? (float) $org->cgst_percent : 0;
+                $sgstPercent = ($isGst && $org) ? (float) $org->sgst_percent : 0;
                 
                 $ordersToSettle = collect([$order]);
                 if ($order->restaurant_table_id) {
@@ -274,18 +283,30 @@ class WaiterPosController extends Controller
                     $ordersToSettle = $ordersToSettle->concat($extraOrders);
                 }
 
-                // Filter out already paid orders to prevent double charging
-                $unpaidOrders = $ordersToSettle->where('payment_status', '!=', 'Paid');
-                $grossTotal = $unpaidOrders->sum('total');
-                $finalTotal = max(0, $grossTotal - $discount);
-
-                // Update orders according to payment_status
+                // Update orders with selected GST / Non-GST tax and payment_status
                 foreach ($ordersToSettle as $o) {
+                    $sub = (float) $o->subtotal;
+                    $cgstAmt = $isGst ? round(($sub * $cgstPercent) / 100, 2) : 0;
+                    $sgstAmt = $isGst ? round(($sub * $sgstPercent) / 100, 2) : 0;
+                    $taxAmt = $cgstAmt + $sgstAmt;
+
                     $o->update([
+                        'bill_type' => $billType,
+                        'is_gst' => $isGst,
+                        'cgst' => $cgstAmt,
+                        'sgst' => $sgstAmt,
+                        'tax' => $taxAmt,
+                        'total' => round($sub + $taxAmt, 2),
                         'payment_status' => ($isPaid || $o->payment_status === 'Paid') ? 'Paid' : 'Pending',
                         'status' => $isPaid ? 'Completed' : $o->status
                     ]);
                 }
+
+                // Filter out already paid orders to prevent double charging
+                $unpaidOrders = $ordersToSettle->where('payment_status', '!=', 'Paid');
+                // If we just marked them Paid above, compute from all ordersToSettle without existing invoice
+                $grossTotal = $isPaid ? $ordersToSettle->sum('total') : $unpaidOrders->sum('total');
+                $finalTotal = max(0, $grossTotal - $discount);
 
                 // Generate Official Organization Invoice ONLY for orders that don't have one
                 $ordersWithoutInvoice = $ordersToSettle->whereNull('invoice_id');
@@ -308,11 +329,14 @@ class WaiterPosController extends Controller
                             'organization_id' => $orgId,
                             'location_id' => $order->location_id,
                             'client_id' => null,
+                            'bill_type' => $billType,
+                            'is_gst' => $isGst,
                             'invoice_date' => now()->toDateString(),
                             'items' => $invoiceItems,
                             'discount' => $discount,
-                            'amount_paid' => $finalTotal,
-                            'status' => 'Paid',
+                            'amount_paid' => $isPaid ? $finalTotal : 0,
+                            'payment_method' => $request->input('payment_method', 'Cash'),
+                            'status' => $isPaid ? 'Paid' : 'Due',
                             'notes' => "Restaurant Order #{$order->order_number} (" . ($order->table->name ?? 'Takeaway') . ")"
                         ];
 
@@ -348,17 +372,22 @@ class WaiterPosController extends Controller
 
         try {
             DB::transaction(function () use ($order, $orgId) {
-                // Cancel current order
+                // Restore stock and cancel current order
+                RestaurantStockService::restoreForOrder($order, 'Waiter order cancelled');
                 $order->update([
                     'status' => 'Cancelled'
                 ]);
 
                 // Also cancel any uncompleted active orders for this table to ensure table is 100% vacant
                 if ($order->restaurant_table_id) {
-                    RestaurantOrder::where('organization_id', $orgId)
+                    $otherActive = RestaurantOrder::where('organization_id', $orgId)
                         ->where('restaurant_table_id', $order->restaurant_table_id)
                         ->whereNotIn('status', ['Cancelled', 'Completed'])
-                        ->update(['status' => 'Cancelled']);
+                        ->get();
+                    foreach ($otherActive as $other) {
+                        RestaurantStockService::restoreForOrder($other, 'Table order cancelled');
+                        $other->update(['status' => 'Cancelled']);
+                    }
                 }
             });
 

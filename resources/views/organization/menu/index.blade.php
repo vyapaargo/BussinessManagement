@@ -239,6 +239,11 @@
                                             @if(!$item->is_active)
                                                 <span class="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">Hidden</span>
                                             @endif
+                                            @if($item->ingredients && $item->ingredients->count() > 0)
+                                                <span class="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200" title="Auto-deducts from Kitchen Stock">
+                                                    🧂 {{ $item->ingredients->count() }} ing.
+                                                </span>
+                                            @endif
                                         </div>
                                         @if($item->description)
                                             <div class="text-[11px] text-slate-500 font-medium line-clamp-1 mt-0.5">{{ $item->description }}</div>
@@ -282,6 +287,13 @@
                                     <!-- Action Buttons -->
                                     <td class="py-3 px-4 text-right whitespace-nowrap">
                                         <div class="flex items-center justify-end gap-2">
+                                            <button type="button"
+                                                    onclick="openRecipeModal({{ $item->id }}, {{ \Illuminate\Support\Js::from($item) }})"
+                                                    class="inline-flex items-center gap-1 px-3 py-1.5 border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold rounded-xl shadow-2xs transition cursor-pointer whitespace-nowrap"
+                                                    title="Configure Recipe & Stock Deduction">
+                                                <span>🧂 Recipe</span>
+                                            </button>
+
                                             <button type="button" 
                                                     onclick='openEditItemModal({{ $item->id }}, @json($item))' 
                                                     class="inline-flex items-center gap-1 px-3 py-1.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold rounded-xl shadow-2xs transition cursor-pointer whitespace-nowrap">
@@ -628,7 +640,132 @@
     </div>
 </div>
 
+<!-- 5. Dish Recipe / Ingredients Modal -->
+<div id="recipe-item-modal" class="hidden fixed inset-0 bg-slate-950/60 backdrop-blur-xs overflow-y-auto z-50 flex items-center justify-center p-3 sm:p-4">
+    <div class="relative mx-auto border border-slate-200/90 w-full max-w-xl shadow-2xl rounded-2xl bg-white flex flex-col max-h-[90vh] my-auto overflow-hidden">
+        <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 shrink-0">
+            <div>
+                <h3 class="text-base font-black text-slate-950">Dish Recipe & Auto-Stock Deduction</h3>
+                <p class="text-[11px] font-bold text-amber-700" id="recipe-dish-title"></p>
+            </div>
+            <button type="button" onclick="document.getElementById('recipe-item-modal').classList.add('hidden')" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold cursor-pointer">&times;</button>
+        </div>
+
+        <form method="POST" id="recipe-item-form" class="flex flex-col flex-1 overflow-hidden m-0">
+            @csrf
+            <div class="p-5 overflow-y-auto space-y-4">
+                <div id="recipe-variant-box" class="hidden">
+                    <label class="block text-xs font-black text-slate-900 uppercase tracking-wider mb-1">Apply Recipe For</label>
+                    <select name="menu_item_variant_id" id="recipe-variant-select" onchange="renderRecipeRowsForSelectedVariant()" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-xs font-bold bg-white"></select>
+                </div>
+
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-extrabold text-slate-700">Ingredients deducted per 1 dish sold:</span>
+                    <button type="button" onclick="addRecipeRow()" class="px-3 py-1.5 rounded-lg bg-slate-950 text-white text-[11px] font-bold cursor-pointer">+ Add Ingredient</button>
+                </div>
+
+                <div id="recipe-rows-container" class="space-y-2.5"></div>
+
+                @if(($stockIngredients ?? collect())->isEmpty())
+                    <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">
+                        No kitchen stock items found. <a href="{{ route('organization.menu.stock.index') }}" class="underline font-black">Add Raw Materials in Kitchen Stock first →</a>
+                    </div>
+                @endif
+            </div>
+
+            <div class="flex justify-end gap-2 px-5 py-3.5 border-t border-slate-100 bg-slate-50 shrink-0">
+                <button type="button" onclick="document.getElementById('recipe-item-modal').classList.add('hidden')" class="px-4 py-2 border border-slate-200 bg-white text-slate-700 font-bold rounded-xl text-xs cursor-pointer">Cancel</button>
+                <button type="submit" class="px-5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold rounded-xl text-xs cursor-pointer">Save Recipe</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <script>
+    const stockIngredientsMaster = @json($stockIngredients ?? []);
+    let currentRecipeItem = null;
+    let recipeRowCounter = 0;
+
+    function openRecipeModal(id, itemData) {
+        currentRecipeItem = itemData;
+        document.getElementById('recipe-item-form').action = `{{ url('organization/menu/items') }}/${id}/recipe`;
+        document.getElementById('recipe-dish-title').textContent = itemData.name;
+
+        const varBox = document.getElementById('recipe-variant-box');
+        const varSelect = document.getElementById('recipe-variant-select');
+        varSelect.innerHTML = '';
+
+        if (itemData.has_variants && itemData.variants && itemData.variants.length > 0) {
+            varBox.classList.remove('hidden');
+            const defaultOpt = document.createElement('option');
+            defaultOpt.value = '';
+            defaultOpt.textContent = 'Default / Base Dish (Fallback)';
+            varSelect.appendChild(defaultOpt);
+
+            itemData.variants.forEach(v => {
+                const opt = document.createElement('option');
+                opt.value = v.id;
+                opt.textContent = `Variant: ${v.name} (₹${v.price})`;
+                varSelect.appendChild(opt);
+            });
+        } else {
+            varBox.classList.add('hidden');
+            const defaultOpt = document.createElement('option');
+            defaultOpt.value = '';
+            varSelect.appendChild(defaultOpt);
+        }
+
+        renderRecipeRowsForSelectedVariant();
+        document.getElementById('recipe-item-modal').classList.remove('hidden');
+    }
+
+    function renderRecipeRowsForSelectedVariant() {
+        const container = document.getElementById('recipe-rows-container');
+        container.innerHTML = '';
+        const selectedVarId = document.getElementById('recipe-variant-select').value;
+        const allIngs = currentRecipeItem?.ingredients || [];
+
+        const filtered = allIngs.filter(row => {
+            if (!selectedVarId) return !row.menu_item_variant_id;
+            return String(row.menu_item_variant_id) === String(selectedVarId);
+        });
+
+        if (filtered.length > 0) {
+            filtered.forEach(r => addRecipeRow(r.restaurant_ingredient_id, r.quantity, r.unit));
+        } else {
+            addRecipeRow();
+        }
+    }
+
+    function addRecipeRow(ingId = '', qty = '', unit = 'gm') {
+        const container = document.getElementById('recipe-rows-container');
+        const idx = recipeRowCounter++;
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200 recipe-row';
+
+        let ingOptions = '<option value="">Select Ingredient...</option>';
+        stockIngredientsMaster.forEach(s => {
+            const sel = String(s.id) === String(ingId) ? 'selected' : '';
+            ingOptions += `<option value="${s.id}" data-unit="${s.unit}" ${sel}>${s.name} (Stock: ${parseFloat(s.current_stock)} ${s.unit})</option>`;
+        });
+
+        const unitOptions = ['gm', 'kg', 'ml', 'l', 'pcs'].map(u =>
+            `<option value="${u}" ${u === unit ? 'selected' : ''}>${u}</option>`
+        ).join('');
+
+        row.innerHTML = `
+            <select name="ingredients[${idx}][restaurant_ingredient_id]" required class="flex-1 min-w-0 px-2.5 py-2 border border-slate-300 rounded-lg text-xs font-bold bg-white">
+                ${ingOptions}
+            </select>
+            <input type="number" step="0.001" min="0.001" name="ingredients[${idx}][quantity]" value="${qty}" placeholder="Qty (e.g. 200)" required class="w-28 px-2.5 py-2 border border-slate-300 rounded-lg text-xs font-bold bg-white">
+            <select name="ingredients[${idx}][unit]" required class="w-20 px-2 py-2 border border-slate-300 rounded-lg text-xs font-bold bg-white">
+                ${unitOptions}
+            </select>
+            <button type="button" onclick="this.closest('.recipe-row').remove()" class="w-7 h-7 rounded-lg hover:bg-rose-100 text-rose-600 font-bold cursor-pointer">&times;</button>
+        `;
+        container.appendChild(row);
+    }
+
     let activeStockFilter = 'all';
     let variantRowCounter = 0;
 

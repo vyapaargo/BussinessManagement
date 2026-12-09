@@ -151,7 +151,10 @@
         @if($order->location->phone)
             <div class="bold">Ph: {{ $order->location->phone }}</div>
         @endif
-        @if($order->organization && $order->organization->gst_number)
+        @php
+            $isGstBill = $order->invoice ? (bool)($order->invoice->is_gst ?? ($order->invoice->bill_type !== 'non_gst')) : (($order->bill_type ?? 'gst') !== 'non_gst');
+        @endphp
+        @if($isGstBill && $order->organization && $order->organization->gst_number)
             <div style="font-size: {{ $is58mm ? '9px' : '10px' }}; font-weight: bold;">GSTIN: {{ $order->organization->gst_number }}</div>
         @endif
     </div>
@@ -160,6 +163,12 @@
 
     <!-- Order Info -->
     <div>
+        @if($order->invoice)
+            <div>
+                <span class="bold">Bill #:</span> {{ $order->invoice->invoice_number }}
+                <span class="badge" style="margin-left: 4px;">{{ $isGstBill ? 'TAX INVOICE (GST)' : 'BILL (NON-GST)' }}</span>
+            </div>
+        @endif
         <div><span class="bold">Order #:</span> {{ $order->order_number }}</div>
         <div><span class="bold">Date:</span> {{ $order->created_at->format('d/m/Y h:i A') }}</div>
         <div><span class="bold">Type / Table:</span> <span class="badge">{{ $order->table ? $order->table->name : ($order->order_type ?? 'TAKEAWAY') }}</span></div>

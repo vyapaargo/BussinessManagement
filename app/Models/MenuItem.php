@@ -24,4 +24,9 @@ class MenuItem extends Model
     {
         return $this->hasMany(MenuItemVariant::class, 'menu_item_id')->orderBy('sort_order')->orderBy('price');
     }
+
+    public function ingredients()
+    {
+        return $this->hasMany(MenuItemIngredient::class, 'menu_item_id');
+    }
 }

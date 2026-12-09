@@ -429,7 +429,10 @@
                 </div>
                 <div class="bg-slate-950 text-white rounded-2xl p-3.5 text-center shadow-inner space-y-1 shrink-0" x-show="activeOrderPaymentStatus !== 'Paid'">
                     <span class="text-[10px] uppercase tracking-widest font-black text-amber-400">Total Amount Payable</span>
-                    <div class="text-3xl font-black text-white font-mono">₹<span x-text="grandTotal.toFixed(2)"></span></div>
+                    <div class="text-3xl font-black text-white font-mono">₹<span x-text="modalPayableTotal.toFixed(2)"></span></div>
+                    <div class="text-[10px] text-slate-300 font-bold" x-show="cgst + sgst > 0">
+                        With GST: ₹<span x-text="grandTotal.toFixed(2)"></span> &nbsp;|&nbsp; Without GST: ₹<span x-text="subtotal.toFixed(2)"></span>
+                    </div>
                 </div>
 
                 <!-- Payment Status Selector (Paid vs Unpaid Pre-Bill) -->
@@ -517,15 +520,21 @@
                 </div>
             </div>
 
-            <!-- Sticky Confirm & Print Buttons -->
-            <div class="flex gap-2 pt-3 border-t border-slate-100 shrink-0">
-                <button type="button" @click="confirmSettle()" :disabled="loading" 
-                        :class="settlePaymentStatus === 'Paid' ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-amber-500 hover:bg-amber-400 text-slate-950'"
-                        class="flex-1 py-3 rounded-xl text-xs font-black transition shadow-sm uppercase tracking-wider cursor-pointer">
-                    <span x-show="!loading" x-text="settlePaymentStatus === 'Paid' ? '✓ Complete & Print Receipt' : '🖨️ Print Pre-Bill (Unpaid)'"></span>
-                    <span x-show="loading">Processing...</span>
-                </button>
-                <button type="button" @click="settleModalOpen = false" class="py-3 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer">
+            <!-- Sticky Confirm & Print Buttons (With GST vs Without GST) -->
+            <div class="space-y-2 pt-3 border-t border-slate-100 shrink-0">
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" @click="confirmSettle('gst')" :disabled="loading"
+                            class="py-3 px-2 rounded-xl text-xs font-black transition shadow-sm bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer">
+                        <span x-show="!loading" x-text="settlePaymentStatus === 'Paid' ? '🧾 GST Bill (With GST)' : '🖨️ Pre-Bill (GST)'"></span>
+                        <span x-show="loading">Processing...</span>
+                    </button>
+                    <button type="button" @click="confirmSettle('non_gst')" :disabled="loading"
+                            class="py-3 px-2 rounded-xl text-xs font-black transition shadow-sm bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer">
+                        <span x-show="!loading" x-text="settlePaymentStatus === 'Paid' ? '📄 Without GST Bill' : '🖨️ Pre-Bill (No GST)'"></span>
+                        <span x-show="loading">Processing...</span>
+                    </button>
+                </div>
+                <button type="button" @click="settleModalOpen = false" class="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer">
                     Cancel
                 </button>
             </div>
@@ -703,6 +712,10 @@ function waiterPos() {
         activeOrderNumber: '',
         activeOrderPaymentStatus: 'Pending',
         settlePaymentStatus: 'Paid',
+        billType: 'gst',
+        get modalPayableTotal() {
+            return this.billType === 'non_gst' ? this.subtotal : this.grandTotal;
+        },
         activeKotUrl: '#',
         activeReceiptUrl: '#',
         settleModalOpen: false,
@@ -1080,7 +1093,8 @@ function waiterPos() {
             if (this.paymentMethod === 'UPI') this.renderUpiQrCode();
         },
 
-        confirmSettle() {
+        confirmSettle(selectedBillType = 'gst') {
+            this.billType = selectedBillType;
             if (this.cart.length > 0) {
                 this.saveOrderAndSettle();
             } else if (this.activeOrderIds.length > 0) {
@@ -1164,6 +1178,7 @@ function waiterPos() {
                     payment_status: this.settlePaymentStatus,
                     payment_method: this.paymentMethod,
                     discount: this.discount,
+                    bill_type: this.billType,
                     extra_order_ids: this.activeOrderIds.slice(1)
                 })
             })

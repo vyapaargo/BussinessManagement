@@ -275,4 +275,97 @@ class RestaurantUpdatesTest extends TestCase
 
         $this->assertDatabaseMissing('invoices', ['id' => $inv2->id]);
     }
+
+    public function test_gst_and_non_gst_bill_reports_download_with_custom_date_range(): void
+    {
+        [$org, $location] = $this->setupRestaurantContext();
+
+        $gstOld = Invoice::create([
+            'organization_id' => $org->id,
+            'location_id' => $location->id,
+            'invoice_number' => 'GST-00001',
+            'bill_type' => 'gst',
+            'is_gst' => true,
+            'invoice_date' => '2026-12-01',
+            'subtotal' => 100,
+            'cgst' => 2.5,
+            'sgst' => 2.5,
+            'tax' => 5,
+            'grand_total' => 105,
+            'amount_paid' => 105,
+            'status' => 'Paid',
+        ]);
+
+        $gstInRange = Invoice::create([
+            'organization_id' => $org->id,
+            'location_id' => $location->id,
+            'invoice_number' => 'GST-00002',
+            'bill_type' => 'gst',
+            'is_gst' => true,
+            'invoice_date' => '2026-12-10',
+            'subtotal' => 200,
+            'cgst' => 5,
+            'sgst' => 5,
+            'tax' => 10,
+            'grand_total' => 210,
+            'amount_paid' => 210,
+            'status' => 'Paid',
+        ]);
+
+        $nonGstInRange = Invoice::create([
+            'organization_id' => $org->id,
+            'location_id' => $location->id,
+            'invoice_number' => 'BILL-00001',
+            'bill_type' => 'non_gst',
+            'is_gst' => false,
+            'invoice_date' => '2026-12-10',
+            'subtotal' => 300,
+            'cgst' => 0,
+            'sgst' => 0,
+            'tax' => 0,
+            'grand_total' => 300,
+            'amount_paid' => 300,
+            'status' => 'Paid',
+        ]);
+
+        // 1. GST Bill Report (CSV) for 2026-12-05 to 2026-12-14 -> only GST-00002
+        $gstCsv = $this->get(route('organization.menu.invoices.download-report', [
+            'bill_type' => 'gst',
+            'start_date' => '2026-12-05',
+            'end_date' => '2026-12-14',
+            'format' => 'csv',
+        ]));
+        $gstCsv->assertStatus(200);
+        $csvContent = $gstCsv->streamedContent();
+        $this->assertStringContainsString('GST-00002', $csvContent);
+        $this->assertStringNotContainsString('GST-00001', $csvContent);
+        $this->assertStringNotContainsString('BILL-00001', $csvContent);
+
+        // 2. Non-GST Bill Report (CSV) for 2026-12-05 to 2026-12-14 -> only BILL-00001
+        $nonGstCsv = $this->get(route('organization.menu.invoices.download-report', [
+            'bill_type' => 'non_gst',
+            'start_date' => '2026-12-05',
+            'end_date' => '2026-12-14',
+            'format' => 'csv',
+        ]));
+        $nonGstCsv->assertStatus(200);
+        $nonGstContent = $nonGstCsv->streamedContent();
+        $this->assertStringContainsString('BILL-00001', $nonGstContent);
+        $this->assertStringNotContainsString('GST-00002', $nonGstContent);
+
+        // 3. PDF Downloads for both GST and Non-GST
+        $this->get(route('organization.menu.invoices.download-report', [
+            'bill_type' => 'gst',
+            'start_date' => '2026-12-05',
+            'end_date' => '2026-12-14',
+            'format' => 'pdf',
+        ]))->assertStatus(200)->assertHeader('content-type', 'application/pdf');
+
+        $this->get(route('organization.menu.invoices.download-report', [
+            'bill_type' => 'non_gst',
+            'start_date' => '2026-12-05',
+            'end_date' => '2026-12-14',
+            'format' => 'pdf',
+        ]))->assertStatus(200)->assertHeader('content-type', 'application/pdf');
+    }
 }

@@ -253,9 +253,10 @@ Route::middleware(['auth', \App\Http\Middleware\LocationContext::class, 'plan.fe
         Route::get('/history', [\App\Http\Controllers\Organization\RestaurantStockController::class, 'history'])->name('history');
     });
 
-    // Restaurant Invoices (View, Edit, Delete)
+    // Restaurant Invoices (View, Edit, Delete, Report Download)
     Route::middleware('permission:restaurant.orders')->prefix('invoices')->name('invoices.')->group(function () {
         Route::get('/', [\App\Http\Controllers\Organization\RestaurantInvoiceController::class, 'index'])->name('index');
+        Route::get('/download-report', [\App\Http\Controllers\Organization\RestaurantInvoiceController::class, 'downloadReport'])->name('download-report');
         Route::get('/{invoice}', [\App\Http\Controllers\Organization\RestaurantInvoiceController::class, 'show'])->name('show');
         Route::get('/{invoice}/edit', [\App\Http\Controllers\Organization\RestaurantInvoiceController::class, 'edit'])->name('edit');
         Route::put('/{invoice}', [\App\Http\Controllers\Organization\RestaurantInvoiceController::class, 'update'])->name('update');

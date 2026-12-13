@@ -5,11 +5,13 @@ namespace App\Http\Controllers\Organization;
 use App\Http\Controllers\Controller;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
+use App\Models\Location;
 use App\Models\Organization;
 use App\Models\RestaurantOrder;
 use App\Services\InvoiceService;
 use App\Services\LocationManager;
 use App\Services\RestaurantStockService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -34,6 +36,15 @@ class RestaurantInvoiceController extends Controller
             'paid_sum' => (clone $baseQuery)->where('status', 'Paid')->sum('grand_total'),
         ];
 
+        $query = $this->buildFilteredQuery($request, $orgId, $locationId);
+
+        $invoices = $query->latest()->paginate(20)->withQueryString();
+
+        return view('organization.restaurant.invoices.index', compact('invoices', 'stats'));
+    }
+
+    private function buildFilteredQuery(Request $request, int $orgId, int $locationId)
+    {
         $query = Invoice::with(['restaurantOrders', 'items'])
             ->where('organization_id', $orgId)
             ->where('location_id', $locationId);
@@ -54,9 +65,141 @@ class RestaurantInvoiceController extends Controller
             $query->where('status', $request->status);
         }
 
-        $invoices = $query->latest()->paginate(20)->withQueryString();
+        if ($request->filled('start_date')) {
+            $query->whereDate('invoice_date', '>=', $request->start_date);
+        }
 
-        return view('organization.restaurant.invoices.index', compact('invoices', 'stats'));
+        if ($request->filled('end_date')) {
+            $query->whereDate('invoice_date', '<=', $request->end_date);
+        }
+
+        return $query;
+    }
+
+    public function downloadReport(Request $request)
+    {
+        $orgId = auth()->user()->organization_id;
+        $locationId = LocationManager::getActiveLocationId();
+
+        if (!$locationId) {
+            return redirect()->route('dashboard')->with('error', 'Please select a location.');
+        }
+
+        $validated = $request->validate([
+            'bill_type' => 'nullable|in:gst,non_gst,all',
+            'start_date' => 'nullable|date',
+            'end_date' => 'nullable|date|after_or_equal:start_date',
+            'status' => 'nullable|string',
+            'format' => 'nullable|in:pdf,csv',
+        ]);
+
+        $billType = $validated['bill_type'] ?? 'gst';
+        $format = $validated['format'] ?? 'pdf';
+        $startDate = $validated['start_date'] ?? null;
+        $endDate = $validated['end_date'] ?? null;
+
+        $query = $this->buildFilteredQuery($request, $orgId, $locationId);
+        if ($billType !== 'all') {
+            $query->where('bill_type', $billType);
+        }
+
+        $invoices = $query->orderBy('invoice_date')->orderBy('id')->get();
+        $organization = Organization::find($orgId);
+        $location = Location::find($locationId);
+
+        $summary = [
+            'count' => $invoices->count(),
+            'subtotal' => (float) $invoices->sum('subtotal'),
+            'cgst' => (float) $invoices->sum('cgst'),
+            'sgst' => (float) $invoices->sum('sgst'),
+            'tax' => (float) $invoices->sum('tax'),
+            'discount' => (float) $invoices->sum('discount'),
+            'grand_total' => (float) $invoices->sum('grand_total'),
+            'amount_paid' => (float) $invoices->sum('amount_paid'),
+        ];
+
+        $typeSlug = match ($billType) {
+            'gst' => 'gst-bill-report',
+            'non_gst' => 'non-gst-bill-report',
+            default => 'all-bills-report',
+        };
+        $rangeSlug = ($startDate || $endDate)
+            ? '_' . ($startDate ?: 'start') . '_to_' . ($endDate ?: 'today')
+            : '_' . now()->format('Y-m-d');
+        $filename = $typeSlug . $rangeSlug . '.' . $format;
+
+        if ($format === 'csv') {
+            return response()->streamDownload(function () use ($invoices, $summary) {
+                $handle = fopen('php://output', 'w');
+                fwrite($handle, "\xEF\xBB\xBF");
+                fputcsv($handle, [
+                    'Bill Number',
+                    'Bill Type',
+                    'Date',
+                    'Items',
+                    'Subtotal',
+                    'CGST',
+                    'SGST',
+                    'Total GST',
+                    'Discount',
+                    'Grand Total',
+                    'Amount Paid',
+                    'Status',
+                    'Notes',
+                ]);
+
+                foreach ($invoices as $inv) {
+                    $itemsText = $inv->items->map(fn($i) => "{$i->product_name_snapshot} x{$i->quantity}")->implode('; ');
+                    fputcsv($handle, [
+                        $inv->invoice_number,
+                        ($inv->bill_type ?? 'gst') === 'non_gst' ? 'Non-GST' : 'GST',
+                        $inv->invoice_date ? $inv->invoice_date->format('Y-m-d') : $inv->created_at->format('Y-m-d'),
+                        $itemsText,
+                        number_format((float) $inv->subtotal, 2, '.', ''),
+                        number_format((float) $inv->cgst, 2, '.', ''),
+                        number_format((float) $inv->sgst, 2, '.', ''),
+                        number_format((float) $inv->tax, 2, '.', ''),
+                        number_format((float) $inv->discount, 2, '.', ''),
+                        number_format((float) $inv->grand_total, 2, '.', ''),
+                        number_format((float) $inv->amount_paid, 2, '.', ''),
+                        $inv->status,
+                        $inv->notes ?? '',
+                    ]);
+                }
+
+                fputcsv($handle, [
+                    'TOTAL',
+                    '',
+                    '',
+                    "{$summary['count']} Bills",
+                    number_format($summary['subtotal'], 2, '.', ''),
+                    number_format($summary['cgst'], 2, '.', ''),
+                    number_format($summary['sgst'], 2, '.', ''),
+                    number_format($summary['tax'], 2, '.', ''),
+                    number_format($summary['discount'], 2, '.', ''),
+                    number_format($summary['grand_total'], 2, '.', ''),
+                    number_format($summary['amount_paid'], 2, '.', ''),
+                    '',
+                    '',
+                ]);
+
+                fclose($handle);
+            }, $filename, [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+            ]);
+        }
+
+        $pdf = Pdf::loadView('organization.restaurant.invoices.report_pdf', [
+            'invoices' => $invoices,
+            'summary' => $summary,
+            'billType' => $billType,
+            'startDate' => $startDate,
+            'endDate' => $endDate,
+            'organization' => $organization,
+            'location' => $location,
+        ])->setPaper('a4', 'landscape');
+
+        return $pdf->download($filename);
     }
 
     public function show(Invoice $invoice)

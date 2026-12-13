@@ -15,6 +15,11 @@
         </div>
 
         <div class="flex items-center gap-2.5 flex-wrap">
+            <a href="{{ route('organization.menu.stock.index') }}"
+               class="inline-flex items-center gap-2 px-4 py-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 font-extrabold text-xs rounded-xl shadow-2xs transition whitespace-nowrap">
+                <span>📦 Kitchen Stock (+ Add Ingredient)</span>
+            </a>
+
             <button type="button" onclick="document.getElementById('add-category-modal').classList.remove('hidden')" 
                     class="inline-flex items-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-slate-950 font-extrabold text-xs rounded-xl shadow-xs transition whitespace-nowrap cursor-pointer">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/></svg>
@@ -642,7 +647,7 @@
 
 <!-- 5. Dish Recipe / Ingredients Modal -->
 <div id="recipe-item-modal" class="hidden fixed inset-0 bg-slate-950/60 backdrop-blur-xs overflow-y-auto z-50 flex items-center justify-center p-3 sm:p-4">
-    <div class="relative mx-auto border border-slate-200/90 w-full max-w-xl shadow-2xl rounded-2xl bg-white flex flex-col max-h-[90vh] my-auto overflow-hidden">
+    <div class="relative mx-auto border border-slate-200/90 w-full max-w-2xl shadow-2xl rounded-2xl bg-white flex flex-col max-h-[90vh] my-auto overflow-hidden">
         <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 shrink-0">
             <div>
                 <h3 class="text-base font-black text-slate-950">Dish Recipe & Auto-Stock Deduction</h3>
@@ -741,7 +746,8 @@
         const container = document.getElementById('recipe-rows-container');
         const idx = recipeRowCounter++;
         const row = document.createElement('div');
-        row.className = 'flex items-center gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200 recipe-row';
+        row.className = 'bg-slate-50 p-3 rounded-xl border border-slate-200 recipe-row';
+        row.style.cssText = 'display: flex; flex-wrap: wrap; align-items: center; gap: 10px;';
 
         let ingOptions = '<option value="">Select Ingredient...</option>';
         stockIngredientsMaster.forEach(s => {
@@ -754,14 +760,25 @@
         ).join('');
 
         row.innerHTML = `
-            <select name="ingredients[${idx}][restaurant_ingredient_id]" required class="flex-1 min-w-0 px-2.5 py-2 border border-slate-300 rounded-lg text-xs font-bold bg-white">
-                ${ingOptions}
-            </select>
-            <input type="number" step="0.001" min="0.001" name="ingredients[${idx}][quantity]" value="${qty}" placeholder="Qty (e.g. 200)" required class="w-28 px-2.5 py-2 border border-slate-300 rounded-lg text-xs font-bold bg-white">
-            <select name="ingredients[${idx}][unit]" required class="w-20 px-2 py-2 border border-slate-300 rounded-lg text-xs font-bold bg-white">
-                ${unitOptions}
-            </select>
-            <button type="button" onclick="this.closest('.recipe-row').remove()" class="w-7 h-7 rounded-lg hover:bg-rose-100 text-rose-600 font-bold cursor-pointer">&times;</button>
+            <div style="flex: 1 1 240px; min-width: 220px;">
+                <label class="block text-[10px] font-extrabold text-slate-500 uppercase mb-1">Ingredient</label>
+                <select name="ingredients[${idx}][restaurant_ingredient_id]" required style="width: 100%; min-width: 220px;" class="px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold bg-white text-slate-900">
+                    ${ingOptions}
+                </select>
+            </div>
+            <div style="flex: 0 1 120px; min-width: 100px;">
+                <label class="block text-[10px] font-extrabold text-slate-500 uppercase mb-1">Quantity</label>
+                <input type="number" step="0.001" min="0.001" name="ingredients[${idx}][quantity]" value="${qty}" placeholder="Qty (e.g. 200)" required style="width: 100%;" class="px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold bg-white text-slate-900">
+            </div>
+            <div style="flex: 0 0 90px;">
+                <label class="block text-[10px] font-extrabold text-slate-500 uppercase mb-1">Unit</label>
+                <select name="ingredients[${idx}][unit]" required style="width: 100%;" class="px-2.5 py-2 border border-slate-300 rounded-lg text-xs font-bold bg-white text-slate-900">
+                    ${unitOptions}
+                </select>
+            </div>
+            <div style="flex: 0 0 32px; padding-top: 18px; display: flex; justify-content: flex-end;">
+                <button type="button" onclick="this.closest('.recipe-row').remove()" class="w-8 h-8 rounded-lg hover:bg-rose-100 text-rose-600 font-bold flex items-center justify-center cursor-pointer" title="Remove">&times;</button>
+            </div>
         `;
         container.appendChild(row);
     }

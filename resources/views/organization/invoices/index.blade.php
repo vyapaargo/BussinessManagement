@@ -188,14 +188,20 @@
                 <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
                 </div>
-                <input type="text" name="search" value="{{ request('search') }}" placeholder="Search by invoice # (e.g. INV-2026-...) or client name..." class="w-full pl-9 pr-4 py-2 border border-slate-300 rounded-lg text-xs sm:text-sm font-medium focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-slate-950 placeholder-slate-400">
+                <input type="text" name="search" value="{{ request('search') }}" placeholder="Search by invoice # (e.g. GST-00001, BILL-00001) or client name..." class="w-full pl-9 pr-4 py-2 border border-slate-300 rounded-lg text-xs sm:text-sm font-medium focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-slate-950 placeholder-slate-400">
             </div>
+
+            <select name="bill_type" class="px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold bg-white text-slate-800">
+                <option value="">All Bill Types</option>
+                <option value="gst" {{ request('bill_type') === 'gst' ? 'selected' : '' }}>With GST (GST-...)</option>
+                <option value="non_gst" {{ request('bill_type') === 'non_gst' ? 'selected' : '' }}>Without GST (BILL-...)</option>
+            </select>
 
             <div class="flex items-center gap-2">
                 <button type="submit" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-lg transition shadow-2xs">
                     Search
                 </button>
-                @if(request()->hasAny(['search', 'status']))
+                @if(request()->hasAny(['search', 'status', 'bill_type']))
                     <a href="{{ route('organization.invoices.index') }}" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-lg transition border border-slate-200">
                         Reset
                     </a>
@@ -224,10 +230,15 @@
                     <tr class="hover:bg-slate-50/80 transition-colors">
                         <!-- Invoice # -->
                         <td class="py-3.5 px-4">
-                            <div class="font-extrabold text-slate-950">
-                                <a href="{{ route('organization.invoices.show', $inv) }}" class="hover:text-amber-600 transition-colors">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <a href="{{ route('organization.invoices.show', $inv) }}" class="font-extrabold text-slate-950 hover:text-amber-600 transition-colors">
                                     {{ $inv->invoice_number }}
                                 </a>
+                                @if(($inv->bill_type ?? 'gst') === 'non_gst')
+                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 text-amber-800">Non-GST</span>
+                                @else
+                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-emerald-100 text-emerald-800">GST</span>
+                                @endif
                             </div>
                             <div class="text-[11px] text-slate-500 font-mono mt-0.5">
                                 Ref ID: #{{ str_pad($inv->id, 6, '0', STR_PAD_LEFT) }}

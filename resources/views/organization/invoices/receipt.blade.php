@@ -151,7 +151,7 @@
                     @if($invoice->organization->phone) Ph: {{ $invoice->organization->phone }} @endif
                     @if($invoice->organization->email) | {{ $invoice->organization->email }} @endif
                 </div>
-                @if($invoice->organization->gst_number)
+                @if(($invoice->bill_type ?? 'gst') !== 'non_gst' && $invoice->organization->gst_number)
                     <div class="font-bold">GSTIN: {{ $invoice->organization->gst_number }}</div>
                 @endif
             </div>

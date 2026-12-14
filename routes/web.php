@@ -427,9 +427,6 @@ Route::prefix('menu/{organization}/{location}')->name('public.order.')->group(fu
 });
 
 Route::middleware('auth')->group(function () {
-    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-    
     // Inventory
     Route::get('/inventory', [\App\Http\Controllers\Organization\InventoryController::class, 'index'])->name('organization.inventory.index');
     Route::post('/inventory/stock-movements', [\App\Http\Controllers\Organization\InventoryController::class, 'storeMovement'])->name('organization.inventory.movements.store');

@@ -44,6 +44,10 @@ class InvoiceController extends Controller implements HasMiddleware
             $query->where('status', $request->status);
         }
 
+        if ($request->filled('bill_type') && in_array($request->bill_type, ['gst', 'non_gst'])) {
+            $query->where('bill_type', $request->bill_type);
+        }
+
         // Subscription monthly quota calculation
         $orgId = auth()->user()->organization_id;
         $monthlyCount = Invoice::where('organization_id', $orgId)
@@ -105,11 +109,17 @@ class InvoiceController extends Controller implements HasMiddleware
             'payment_method' => 'nullable|string',
             'reference_number' => 'nullable|string|max:255',
             'status' => 'required|in:Draft,Paid,Partially Paid,Due',
+            'bill_type' => 'nullable|in:gst,non_gst',
             'notes' => 'nullable|string'
         ]);
 
         try {
-            $invoice = InvoiceService::createInvoice($request->all());
+            $payload = $request->all();
+            $billType = $request->input('bill_type', 'gst');
+            $payload['bill_type'] = $billType;
+            $payload['is_gst'] = $billType !== 'non_gst';
+
+            $invoice = InvoiceService::createInvoice($payload);
             return response()->json([
                 'success' => true,
                 'redirect' => route('organization.invoices.show', $invoice)

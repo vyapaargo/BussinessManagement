@@ -124,18 +124,32 @@
                     3. Invoice Summary
                 </h3>
                 
+                <div class="mb-4">
+                    <label class="block text-[11px] font-extrabold text-slate-600 uppercase tracking-wider mb-1.5">Bill Type (Separate Series)</label>
+                    <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg border border-slate-200">
+                        <button type="button" id="btnPreviewGst" onclick="setRetailBillType('gst')"
+                                class="py-1.5 px-2 rounded-md text-xs font-extrabold bg-emerald-600 text-white shadow-2xs transition cursor-pointer">
+                            With GST (GST-...)
+                        </button>
+                        <button type="button" id="btnPreviewNonGst" onclick="setRetailBillType('non_gst')"
+                                class="py-1.5 px-2 rounded-md text-xs font-bold text-slate-700 hover:bg-slate-200 transition cursor-pointer">
+                            Without GST (BILL-...)
+                        </button>
+                    </div>
+                </div>
+
                 <div class="space-y-3 mb-4 text-xs sm:text-sm text-slate-600">
                     <div class="flex justify-between">
                         <span>Subtotal</span>
                         <span class="font-extrabold text-slate-950">₹<span id="sumSubtotal">0.00</span></span>
                     </div>
                     
-                    <div class="flex justify-between">
+                    <div class="flex justify-between" id="rowCgst">
                         <span>CGST ({{ (float)(auth()->user()->organization->cgst_percent ?? 0) }}%)</span>
                         <span class="font-extrabold text-slate-950">₹<span id="sumCgst">0.00</span></span>
                     </div>
 
-                    <div class="flex justify-between">
+                    <div class="flex justify-between" id="rowSgst">
                         <span>SGST ({{ (float)(auth()->user()->organization->sgst_percent ?? 0) }}%)</span>
                         <span class="font-extrabold text-slate-950">₹<span id="sumSgst">0.00</span></span>
                     </div>
@@ -227,10 +241,16 @@
                     <p id="statusNoticeText" class="text-[11px] text-slate-500 font-medium leading-relaxed mt-1">Full payment will be marked as received and recorded immediately.</p>
                 </div>
 
-                <button onclick="submitInvoice()" id="btnSubmit" class="w-full py-3 px-4 bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-slate-950 font-black text-xs sm:text-sm rounded-lg shadow-xs transition flex items-center justify-center gap-2">
-                    <span>Complete & Save Invoice</span>
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>
-                </button>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button type="button" onclick="submitInvoice('gst')" id="btnSubmitGst"
+                            class="w-full py-3 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-lg shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer">
+                        <span>🧾 Generate GST Bill</span>
+                    </button>
+                    <button type="button" onclick="submitInvoice('non_gst')" id="btnSubmitNonGst"
+                            class="w-full py-3 px-3 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-lg shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer">
+                        <span>📄 Without GST Bill</span>
+                    </button>
+                </div>
             </div>
         </div>
     </div>
@@ -547,6 +567,29 @@ function renderCart() {
     calculateTotals();
 }
 
+let retailBillType = 'gst';
+
+function setRetailBillType(type) {
+    retailBillType = type === 'non_gst' ? 'non_gst' : 'gst';
+    const btnGst = document.getElementById('btnPreviewGst');
+    const btnNonGst = document.getElementById('btnPreviewNonGst');
+    const rowCgst = document.getElementById('rowCgst');
+    const rowSgst = document.getElementById('rowSgst');
+
+    if (retailBillType === 'gst') {
+        btnGst.className = 'py-1.5 px-2 rounded-md text-xs font-extrabold bg-emerald-600 text-white shadow-2xs transition cursor-pointer';
+        btnNonGst.className = 'py-1.5 px-2 rounded-md text-xs font-bold text-slate-700 hover:bg-slate-200 transition cursor-pointer';
+        rowCgst.classList.remove('hidden');
+        rowSgst.classList.remove('hidden');
+    } else {
+        btnNonGst.className = 'py-1.5 px-2 rounded-md text-xs font-extrabold bg-amber-500 text-slate-950 shadow-2xs transition cursor-pointer';
+        btnGst.className = 'py-1.5 px-2 rounded-md text-xs font-bold text-slate-700 hover:bg-slate-200 transition cursor-pointer';
+        rowCgst.classList.add('hidden');
+        rowSgst.classList.add('hidden');
+    }
+    calculateTotals();
+}
+
 function calculateTotals() {
     let subtotal = 0;
     
@@ -555,8 +598,8 @@ function calculateTotals() {
         subtotal += base;
     });
 
-    let cgstPercent = {{ (float)(auth()->user()->organization->cgst_percent ?? 0) }};
-    let sgstPercent = {{ (float)(auth()->user()->organization->sgst_percent ?? 0) }};
+    let cgstPercent = retailBillType === 'gst' ? {{ (float)(auth()->user()->organization->cgst_percent ?? 0) }} : 0;
+    let sgstPercent = retailBillType === 'gst' ? {{ (float)(auth()->user()->organization->sgst_percent ?? 0) }} : 0;
 
     let cgst = (subtotal * cgstPercent) / 100;
     let sgst = (subtotal * sgstPercent) / 100;
@@ -826,7 +869,10 @@ function showErrorBanner(msg) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function submitInvoice() {
+function submitInvoice(selectedBillType = null) {
+    if (selectedBillType) {
+        setRetailBillType(selectedBillType);
+    }
     document.getElementById('invoiceErrorBanner').classList.add('hidden');
 
     if(cart.length === 0) {
@@ -835,9 +881,15 @@ function submitInvoice() {
     }
     
     const clientVal = clientId.value;
-    const btn = document.getElementById('btnSubmit');
-    btn.disabled = true;
-    btn.textContent = 'Processing & Generating Invoice...';
+    const btnGst = document.getElementById('btnSubmitGst');
+    const btnNonGst = document.getElementById('btnSubmitNonGst');
+    btnGst.disabled = true;
+    btnNonGst.disabled = true;
+    if (retailBillType === 'non_gst') {
+        btnNonGst.textContent = 'Generating Bill...';
+    } else {
+        btnGst.textContent = 'Generating GST Bill...';
+    }
     
     let discountType = document.getElementById('discountType').value;
     let discountInput = parseFloat(document.getElementById('sumDiscount').value) || 0;
@@ -849,6 +901,7 @@ function submitInvoice() {
 
     const payload = {
         client_id: clientVal || null,
+        bill_type: retailBillType,
         invoice_date: document.getElementById('invoiceDate').value,
         notes: document.getElementById('invoiceNotes').value,
         discount: finalDiscount,
@@ -880,15 +933,19 @@ function submitInvoice() {
                 errorMsg = Object.values(data.errors).flat().join(" ");
             }
             showErrorBanner(errorMsg);
-            btn.disabled = false;
-            btn.textContent = 'Complete & Save Invoice';
+            btnGst.disabled = false;
+            btnNonGst.disabled = false;
+            btnGst.textContent = '🧾 Generate GST Bill';
+            btnNonGst.textContent = '📄 Without GST Bill';
         }
     })
     .catch(err => {
         showErrorBanner("A server error occurred. Please try again.");
         console.error(err);
-        btn.disabled = false;
-        btn.textContent = 'Complete & Save Invoice';
+        btnGst.disabled = false;
+        btnNonGst.disabled = false;
+        btnGst.textContent = '🧾 Generate GST Bill';
+        btnNonGst.textContent = '📄 Without GST Bill';
     });
 }
 </script>

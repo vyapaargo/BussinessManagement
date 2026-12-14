@@ -198,10 +198,14 @@ class EmployeeController extends Controller implements HasMiddleware
             'email.email' => 'Please provide a valid email address.',
         ]);
 
+        if ($request->filled('email')) {
+            $request->merge(['email' => strtolower(trim((string) $request->email))]);
+        }
+
         $normalizedPhone = $request->phone ? substr(preg_replace('/[^0-9]/', '', $request->phone), -10) : null;
 
         if ($employee->user_id) {
-            if ($request->email !== $employee->user->email) {
+            if ($request->email !== strtolower((string) $employee->user->email)) {
                 $request->validate(['email' => 'required|email:rfc,filter|unique:users,email,'.$employee->user_id]);
             }
             if ($request->reset_password) {

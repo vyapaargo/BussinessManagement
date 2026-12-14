@@ -110,7 +110,7 @@
                 <div class="text-xs text-slate-600 leading-normal font-medium space-y-0.5">
                     @if($invoice->organization->address)<div>{{ $invoice->organization->address }}</div>@endif
                     <div>Phone: <b>{{ $invoice->organization->phone ?? 'N/A' }}</b> | Email: <b>{{ $invoice->organization->email ?? 'N/A' }}</b></div>
-                    @if($invoice->organization->gst_number)<div class="font-bold text-slate-900 pt-0.5">GSTIN: <span class="font-mono">{{ $invoice->organization->gst_number }}</span></div>@endif
+                    @if(($invoice->bill_type ?? 'gst') !== 'non_gst' && $invoice->organization->gst_number)<div class="font-bold text-slate-900 pt-0.5">GSTIN: <span class="font-mono">{{ $invoice->organization->gst_number }}</span></div>@endif
                 </div>
             </div>
 

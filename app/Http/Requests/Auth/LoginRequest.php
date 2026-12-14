@@ -20,6 +20,15 @@ class LoginRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('email')) {
+            $this->merge([
+                'email' => Str::lower(trim((string) $this->input('email'))),
+            ]);
+        }
+    }
+
     /**
      * Get the validation rules that apply to the request.
      *
@@ -43,11 +52,21 @@ class LoginRequest extends FormRequest
         $this->ensureIsNotRateLimited();
 
         if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
-            RateLimiter::hit($this->throttleKey());
+            // Fallback for any legacy mixed-case email stored in users table
+            $normalizedEmail = Str::lower(trim((string) $this->input('email')));
+            $matchedUser = \App\Models\User::withoutGlobalScopes()
+                ->whereRaw('LOWER(email) = ?', [$normalizedEmail])
+                ->first();
 
-            throw ValidationException::withMessages([
-                'email' => trans('auth.failed'),
-            ]);
+            if (! $matchedUser || ! \Illuminate\Support\Facades\Hash::check((string) $this->input('password'), $matchedUser->password)) {
+                RateLimiter::hit($this->throttleKey());
+
+                throw ValidationException::withMessages([
+                    'email' => trans('auth.failed'),
+                ]);
+            }
+
+            Auth::login($matchedUser, $this->boolean('remember'));
         }
         
         $user = Auth::user();

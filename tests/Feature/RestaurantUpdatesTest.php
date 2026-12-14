@@ -368,4 +368,92 @@ class RestaurantUpdatesTest extends TestCase
             'format' => 'pdf',
         ]))->assertStatus(200)->assertHeader('content-type', 'application/pdf');
     }
+
+    public function test_retail_invoices_support_gst_and_non_gst_separate_series(): void
+    {
+        $org = Organization::create([
+            'name' => 'Retail Mart',
+            'gst_number' => '24RETAIL1234F1Z5',
+            'cgst_percent' => 9,
+            'sgst_percent' => 9,
+        ]);
+        $user = User::factory()->create(['organization_id' => $org->id]);
+        $role = Role::create(['organization_id' => $org->id, 'name' => 'Organization Admin']);
+        $user->roles()->attach($role);
+
+        $location = Location::create(['organization_id' => $org->id, 'name' => 'Main Store', 'is_active' => true]);
+
+        $plan = Plan::create(['name' => 'Retail Pro']);
+        $plan->features()->create(['feature_code' => 'module_retail', 'feature_value' => 'true']);
+        $plan->features()->create(['feature_code' => 'max_invoices_per_month', 'feature_value' => 'Unlimited']);
+        OrganizationSubscription::create([
+            'organization_id' => $org->id,
+            'plan_id' => $plan->id,
+            'starts_at' => now()->subDay(),
+            'ends_at' => now()->addYear(),
+        ]);
+
+        $product = \App\Models\Product::create([
+            'organization_id' => $org->id,
+            'name' => 'Wireless Mouse',
+            'selling_price' => 500,
+            'is_active' => true,
+        ]);
+        \App\Models\InventoryStock::create([
+            'organization_id' => $org->id,
+            'location_id' => $location->id,
+            'product_id' => $product->id,
+            'quantity' => 50,
+        ]);
+
+        $this->actingAs($user)->withSession(['active_location_id' => $location->id]);
+
+        $this->get(route('organization.invoices.create'))->assertStatus(200);
+
+        // 1. Retail GST Bill -> GST-00001 (18% GST on 500 = 90)
+        $this->postJson(route('organization.invoices.store'), [
+            'invoice_date' => now()->toDateString(),
+            'status' => 'Paid',
+            'bill_type' => 'gst',
+            'amount_paid' => 590,
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        $gstInv = Invoice::where('organization_id', $org->id)->where('bill_type', 'gst')->firstOrFail();
+        $this->assertEquals('GST-00001', $gstInv->invoice_number);
+        $this->assertEquals(90.0, (float) $gstInv->tax);
+        $this->assertEquals(590.0, (float) $gstInv->grand_total);
+
+        // 2. Retail Non-GST Bill -> BILL-00001 (0% GST)
+        $this->postJson(route('organization.invoices.store'), [
+            'invoice_date' => now()->toDateString(),
+            'status' => 'Paid',
+            'bill_type' => 'non_gst',
+            'amount_paid' => 500,
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        $nonGstInv = Invoice::where('organization_id', $org->id)->where('bill_type', 'non_gst')->firstOrFail();
+        $this->assertEquals('BILL-00001', $nonGstInv->invoice_number);
+        $this->assertEquals(0.0, (float) $nonGstInv->tax);
+        $this->assertEquals(500.0, (float) $nonGstInv->grand_total);
+
+        // 3. Second Retail GST Bill -> GST-00002 (independent of BILL-00001)
+        $this->postJson(route('organization.invoices.store'), [
+            'invoice_date' => now()->toDateString(),
+            'status' => 'Paid',
+            'bill_type' => 'gst',
+            'amount_paid' => 590,
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        $gstInv2 = Invoice::where('organization_id', $org->id)->where('invoice_number', 'GST-00002')->firstOrFail();
+        $this->assertEquals('gst', $gstInv2->bill_type);
+
+        // 4. Retail Index filter
+        $this->get(route('organization.invoices.index', ['bill_type' => 'non_gst']))
+            ->assertStatus(200)
+            ->assertSee('BILL-00001')
+            ->assertDontSee('GST-00002');
+    }
 }

@@ -96,4 +96,56 @@ class ProfileTest extends TestCase
 
         $this->assertNotNull($user->fresh());
     }
+
+    public function test_user_can_change_email_with_mixed_case_and_login_with_new_email(): void
+    {
+        $user = User::factory()->create([
+            'email' => 'olduser@example.com',
+            'password' => bcrypt('password'),
+        ]);
+
+        // Update email with uppercase and spaces
+        $response = $this
+            ->actingAs($user)
+            ->from('/profile')
+            ->patch('/profile', [
+                'name' => $user->name,
+                'email' => '  NewUser@Example.COM ',
+            ]);
+
+        $response->assertSessionHasNoErrors()->assertRedirect('/profile');
+        $this->assertEquals('newuser@example.com', $user->fresh()->email);
+
+        // Logout and login with new email (including mixed-case)
+        $this->post('/logout');
+        $this->assertGuest();
+
+        $loginResponse = $this->post('/login', [
+            'email' => 'NewUser@Example.COM',
+            'password' => 'password',
+        ]);
+
+        $loginResponse->assertSessionHasNoErrors();
+        $this->assertAuthenticatedAs($user->fresh());
+    }
+
+    public function test_profile_email_update_checks_uniqueness_across_all_organizations(): void
+    {
+        $org1 = \App\Models\Organization::create(['name' => 'Org One']);
+        $org2 = \App\Models\Organization::create(['name' => 'Org Two']);
+
+        $user1 = User::factory()->create(['organization_id' => $org1->id, 'email' => 'user1@org1.com']);
+        $user2 = User::factory()->create(['organization_id' => $org2->id, 'email' => 'taken@org2.com']);
+
+        $response = $this
+            ->actingAs($user1)
+            ->from('/profile')
+            ->patch('/profile', [
+                'name' => $user1->name,
+                'email' => 'taken@org2.com',
+            ]);
+
+        $response->assertSessionHasErrors('email');
+        $this->assertEquals('user1@org1.com', $user1->fresh()->email);
+    }
 }

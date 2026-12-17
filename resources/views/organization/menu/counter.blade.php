@@ -369,33 +369,25 @@
             <!-- Financial Breakdown & Total / Actions Dock -->
             <div class="space-y-3 pt-2">
                 
-                <!-- Financial Subtotals -->
+                <!-- Financial Subtotals (Products Subtotal Only — GST calculated on Settle Bill) -->
                 <div class="space-y-1 text-xs text-slate-600 px-1">
                     <div class="flex justify-between items-center">
-                        <span class="font-medium text-slate-600">Subtotal</span>
+                        <span class="font-medium text-slate-600">Items Subtotal</span>
                         <span class="font-mono font-extrabold text-slate-950">₹<span x-text="cartSubtotal.toFixed(2)">0.00</span></span>
-                    </div>
-                    <div class="flex justify-between items-center text-[11px] text-slate-500" x-show="cgstPercent > 0">
-                        <span>CGST (<span x-text="cgstPercent"></span>%)</span>
-                        <span class="font-mono font-bold">₹<span x-text="cartCgst.toFixed(2)">0.00</span></span>
-                    </div>
-                    <div class="flex justify-between items-center text-[11px] text-slate-500" x-show="sgstPercent > 0">
-                        <span>SGST (<span x-text="sgstPercent"></span>%)</span>
-                        <span class="font-mono font-bold">₹<span x-text="cartSgst.toFixed(2)">0.00</span></span>
                     </div>
                 </div>
 
                 <!-- Total Payable Box (High Contrast Slate-900 Card) -->
                 <div class="bg-slate-900 text-white rounded-xl p-4 shadow-sm border border-slate-800 flex items-center justify-between">
                     <div class="space-y-0.5">
-                        <span class="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Payable</span>
+                        <span class="text-[10px] font-black uppercase tracking-widest text-slate-400">Items Total</span>
                         <p class="text-xs text-slate-400 font-medium" x-text="cart.length > 0 ? (cartTotalQty + ' items in ticket') : 'No items added'"></p>
                     </div>
                     <div class="text-right">
                         <div class="text-2xl sm:text-3xl font-black font-mono text-amber-400 tracking-tight">
-                            ₹<span x-text="cartTotal.toFixed(2)">0.00</span>
+                            ₹<span x-text="cartSubtotal.toFixed(2)">0.00</span>
                         </div>
-                        <span class="text-[10px] text-slate-400 font-medium" x-show="cgstPercent > 0 || sgstPercent > 0">Taxes included</span>
+                        <span class="text-[10px] text-slate-400 font-medium">GST on Settle Bill</span>
                     </div>
                 </div>
 
@@ -412,13 +404,13 @@
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/>
                             </svg>
-                            <span x-show="!loading" x-text="cart.length === 0 ? 'Pay & Print (Add Items)' : 'Pay & Print Receipt'"></span>
+                            <span x-show="!loading" x-text="cart.length === 0 ? 'Pay & Print (Add Items)' : 'Settle Bill & Print'"></span>
                             <span x-show="loading">Processing...</span>
                         </div>
 
                         <template x-if="cart.length > 0">
                             <span class="bg-slate-950/15 text-slate-950 px-2.5 py-0.5 rounded font-mono font-extrabold text-xs">
-                                ₹<span x-text="cartTotal.toFixed(2)"></span> &rarr;
+                                ₹<span x-text="cartSubtotal.toFixed(2)"></span> &rarr;
                             </span>
                         </template>
                     </button>
@@ -680,9 +672,26 @@
                 <button type="button" @click="settleModalOpen = false" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold flex items-center justify-center text-sm transition cursor-pointer">✕</button>
             </div>
 
+            <!-- Step 1: Bill Type Selector -->
+            <div>
+                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">1. Select Bill Type</label>
+                <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                    <button type="button" @click="selectBillType('gst')"
+                            :class="billType === 'gst' ? 'bg-emerald-600 text-white font-black shadow-xs' : 'text-slate-700 font-bold hover:bg-slate-200'"
+                            class="py-2 rounded-lg text-xs transition cursor-pointer">
+                        🧾 With GST
+                    </button>
+                    <button type="button" @click="selectBillType('non_gst')"
+                            :class="billType === 'non_gst' ? 'bg-amber-500 text-slate-950 font-black shadow-xs' : 'text-slate-700 font-bold hover:bg-slate-200'"
+                            class="py-2 rounded-lg text-xs transition cursor-pointer">
+                        📄 Without GST
+                    </button>
+                </div>
+            </div>
+
             <!-- Grand Total Box -->
             <div class="bg-slate-900 text-white rounded-xl p-4 text-center border border-slate-800 shadow-inner">
-                <div class="text-[11px] text-amber-400 uppercase tracking-wider font-extrabold">Final Amount Payable</div>
+                <div class="text-[11px] text-amber-400 uppercase tracking-wider font-extrabold" x-text="billType === 'gst' ? 'Final Amount Payable (With GST)' : 'Final Amount Payable (Without GST)'"></div>
                 <div class="text-3xl font-black font-mono text-white mt-1">₹<span x-text="modalGrandTotal.toFixed(2)"></span></div>
                 <div class="text-[10px] text-slate-300 font-bold mt-1" x-show="cgstPercent + sgstPercent > 0">
                     With GST: ₹<span x-text="modalGstTotal.toFixed(2)"></span> &nbsp;|&nbsp; Without GST: ₹<span x-text="modalNonGstTotal.toFixed(2)"></span>
@@ -1478,11 +1487,17 @@ function counterBilling() {
             });
         },
 
+        selectBillType(type) {
+            this.billType = type === 'non_gst' ? 'non_gst' : 'gst';
+            this.calculateModalTotal();
+            this.cashTendered = Math.ceil(this.modalGrandTotal);
+        },
+
         openSettleModal() {
             if (this.cart.length === 0) return;
             this.orderToSettle = 'current_cart';
             this.discount = 0;
-            this.modalGrandTotal = this.cartTotal;
+            this.calculateModalTotal();
             this.cashTendered = Math.ceil(this.modalGrandTotal);
             this.settleModalOpen = true;
             if (this.paymentMethod === 'UPI') this.renderUpiQrCode();
@@ -1491,20 +1506,34 @@ function counterBilling() {
         openSettleModalForOrder(order) {
             this.orderToSettle = order;
             this.discount = 0;
-            this.modalGrandTotal = parseFloat(order.total);
+            this.calculateModalTotal();
             this.cashTendered = Math.ceil(this.modalGrandTotal);
             this.settleModalOpen = true;
             if (this.paymentMethod === 'UPI') this.renderUpiQrCode();
         },
 
         calculateModalTotal() {
-            let base = this.orderToSettle === 'current_cart' ? this.cartTotal : parseFloat(this.orderToSettle.total);
+            let base = 0;
+            if (this.orderToSettle === 'current_cart') {
+                base = this.billType === 'non_gst' ? this.cartSubtotal : this.cartTotal;
+            } else if (this.orderToSettle) {
+                const sub = parseFloat(this.orderToSettle.subtotal || 0);
+                const gstTot = sub + ((sub * (this.cgstPercent + this.sgstPercent)) / 100);
+                base = this.billType === 'non_gst' ? sub : gstTot;
+            }
             this.modalGrandTotal = Math.max(0, base - (this.discount || 0));
             if (this.paymentMethod === 'UPI') this.renderUpiQrCode();
         },
 
         applyPercentDiscount(percent) {
-            let base = this.orderToSettle === 'current_cart' ? this.cartTotal : parseFloat(this.orderToSettle.total);
+            let base = 0;
+            if (this.orderToSettle === 'current_cart') {
+                base = this.billType === 'non_gst' ? this.cartSubtotal : this.cartTotal;
+            } else if (this.orderToSettle) {
+                const sub = parseFloat(this.orderToSettle.subtotal || 0);
+                const gstTot = sub + ((sub * (this.cgstPercent + this.sgstPercent)) / 100);
+                base = this.billType === 'non_gst' ? sub : gstTot;
+            }
             this.discount = Math.round((base * percent) / 100);
             this.calculateModalTotal();
         },

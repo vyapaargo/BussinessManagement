@@ -345,19 +345,11 @@
                            class="w-full text-xs font-bold border border-slate-300 rounded-xl py-2 px-3 bg-slate-50/70 text-slate-950 outline-none focus:border-amber-500 focus:bg-white transition">
                 </div>
 
-                <!-- Bill Totals Breakdown with CGST & SGST -->
+                <!-- Cart Totals (Products Subtotal Only — GST calculated on Settle Bill) -->
                 <div class="border-t border-slate-200 pt-3 space-y-1.5 text-xs font-bold text-slate-600">
                     <div class="flex justify-between">
                         <span class="font-medium text-slate-500">Items Subtotal</span>
                         <span class="font-mono text-slate-950 font-black">₹<span x-text="subtotal.toFixed(2)">0.00</span></span>
-                    </div>
-                    <div class="flex justify-between text-slate-500 text-[11px]" x-show="cgst > 0">
-                        <span>Central GST (<span x-text="cgstPercent"></span>%)</span>
-                        <span class="font-mono text-slate-900 font-semibold">₹<span x-text="cgst.toFixed(2)">0.00</span></span>
-                    </div>
-                    <div class="flex justify-between text-slate-500 text-[11px]" x-show="sgst > 0">
-                        <span>State GST (<span x-text="sgstPercent"></span>%)</span>
-                        <span class="font-mono text-slate-900 font-semibold">₹<span x-text="sgst.toFixed(2)">0.00</span></span>
                     </div>
                     <div class="flex justify-between text-rose-600 text-[11px]" x-show="discount > 0">
                         <span>Discount</span>
@@ -369,7 +361,7 @@
                     </div>
                     <div class="flex justify-between items-baseline pt-2.5 border-t border-dashed border-slate-300 text-base font-black text-slate-950">
                         <span>Amount Due</span>
-                        <span class="text-2xl text-slate-950 font-mono font-black">₹<span x-text="grandTotal.toFixed(2)">0.00</span></span>
+                        <span class="text-2xl text-slate-950 font-mono font-black">₹<span x-text="Math.max(0, subtotal - discount - alreadyPaidAmount).toFixed(2)">0.00</span></span>
                     </div>
                 </div>
 
@@ -421,17 +413,36 @@
 
             <!-- Scrollable Content Body -->
             <div class="overflow-y-auto py-3 space-y-3.5 pr-1 max-h-[calc(90vh-130px)]">
+                <!-- Step 1: Bill Type Selector (With GST vs Without GST) -->
+                <div x-show="activeOrderPaymentStatus !== 'Paid'">
+                    <label class="block text-xs font-black text-slate-900 uppercase tracking-wider mb-1.5">1. Select Bill Type</label>
+                    <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                        <button type="button" @click="selectBillType('gst')"
+                                :class="billType === 'gst' ? 'bg-emerald-600 text-white font-black shadow-xs' : 'text-slate-700 font-bold hover:bg-slate-200'"
+                                class="py-2 rounded-lg text-xs transition cursor-pointer">
+                            🧾 With GST
+                        </button>
+                        <button type="button" @click="selectBillType('non_gst')"
+                                :class="billType === 'non_gst' ? 'bg-amber-500 text-slate-950 font-black shadow-xs' : 'text-slate-700 font-bold hover:bg-slate-200'"
+                                class="py-2 rounded-lg text-xs transition cursor-pointer">
+                            📄 Without GST
+                        </button>
+                    </div>
+                </div>
+
                 <!-- Amount Payable Banner -->
                 <div class="bg-emerald-700 text-white rounded-2xl p-3.5 text-center shadow-inner space-y-1 shrink-0" x-show="activeOrderPaymentStatus === 'Paid'">
                     <span class="text-[10px] uppercase tracking-widest font-black text-emerald-200">✅ PAID ONLINE VIA DIRECT UPI</span>
                     <div class="text-2xl font-black text-white font-mono">₹0.00 DUE</div>
-                    <p class="text-[11px] text-emerald-100 font-bold">Guest has already paid ₹<span x-text="grandTotal.toFixed(2)"></span> online. No payment required!</p>
+                    <p class="text-[11px] text-emerald-100 font-bold">Guest has already paid ₹<span x-text="modalPayableTotal.toFixed(2)"></span> online. No payment required!</p>
                 </div>
                 <div class="bg-slate-950 text-white rounded-2xl p-3.5 text-center shadow-inner space-y-1 shrink-0" x-show="activeOrderPaymentStatus !== 'Paid'">
-                    <span class="text-[10px] uppercase tracking-widest font-black text-amber-400">Total Amount Payable</span>
+                    <span class="text-[10px] uppercase tracking-widest font-black text-amber-400" x-text="billType === 'gst' ? 'Total Amount Payable (With GST)' : 'Total Amount Payable (Without GST)'"></span>
                     <div class="text-3xl font-black text-white font-mono">₹<span x-text="modalPayableTotal.toFixed(2)"></span></div>
-                    <div class="text-[10px] text-slate-300 font-bold" x-show="cgst + sgst > 0">
-                        With GST: ₹<span x-text="grandTotal.toFixed(2)"></span> &nbsp;|&nbsp; Without GST: ₹<span x-text="subtotal.toFixed(2)"></span>
+                    <div class="text-[10px] text-slate-300 font-bold">
+                        Subtotal: ₹<span x-text="subtotal.toFixed(2)"></span>
+                        <span x-show="billType === 'gst' && totalTax > 0"> + GST: ₹<span x-text="totalTax.toFixed(2)"></span></span>
+                        <span x-show="discount > 0"> - Disc: ₹<span x-text="(discount || 0).toFixed(2)"></span></span>
                     </div>
                 </div>
 
@@ -479,7 +490,7 @@
                     </div>
 
                     <div class="text-sm font-mono font-black text-slate-950">
-                        Amount: ₹<span x-text="grandTotal.toFixed(2)"></span>
+                        Amount: ₹<span x-text="modalPayableTotal.toFixed(2)"></span>
                     </div>
 
                     <template x-if="orgUpiId">
@@ -501,7 +512,7 @@
                 <!-- Discount Amount -->
                 <div>
                     <label class="block text-xs font-black text-slate-900 uppercase tracking-wider mb-1.5">Discount Amount (₹)</label>
-                    <input type="number" min="0" step="0.01" x-model.number="discount" @input="calculateTotals()" 
+                    <input type="number" min="0" step="0.01" x-model.number="discount" @input="calculateTotals(); if(paymentMethod === 'UPI') renderUpiQrCode();" 
                            placeholder="0.00"
                            class="w-full border border-slate-300 rounded-xl text-xs font-bold py-2 px-3.5 bg-white text-slate-950 outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 font-mono">
                 </div>
@@ -515,7 +526,7 @@
                     </div>
                     <div class="flex justify-between items-center text-xs font-black text-emerald-800 pt-2 border-t border-slate-200">
                         <span>Change to Return:</span>
-                        <span class="font-mono text-sm font-black">₹<span x-text="Math.max(0, tenderAmount - grandTotal).toFixed(2)"></span></span>
+                        <span class="font-mono text-sm font-black">₹<span x-text="Math.max(0, tenderAmount - modalPayableTotal).toFixed(2)"></span></span>
                     </div>
                 </div>
             </div>
@@ -714,7 +725,15 @@ function waiterPos() {
         settlePaymentStatus: 'Paid',
         billType: 'gst',
         get modalPayableTotal() {
-            return this.billType === 'non_gst' ? this.subtotal : this.grandTotal;
+            const base = this.billType === 'non_gst' ? this.subtotal : (this.subtotal + this.totalTax);
+            return Math.max(0, base - (this.discount || 0) - (this.alreadyPaidAmount || 0));
+        },
+        selectBillType(type) {
+            this.billType = type === 'non_gst' ? 'non_gst' : 'gst';
+            this.tenderAmount = this.modalPayableTotal;
+            if (this.paymentMethod === 'UPI') {
+                this.renderUpiQrCode();
+            }
         },
         activeKotUrl: '#',
         activeReceiptUrl: '#',
@@ -1070,7 +1089,7 @@ function waiterPos() {
                 qrContainer.innerHTML = "";
                 const upiId = this.orgUpiId || '';
                 if (!upiId) return;
-                const amount = (this.grandTotal || 0).toFixed(2);
+                const amount = (this.modalPayableTotal || 0).toFixed(2);
                 const upiString = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(this.orgName)}&am=${amount}&cu=INR&tn=${encodeURIComponent('POS Order Payment')}`;
                 if (typeof QRCode !== 'undefined') {
                     new QRCode(qrContainer, {
@@ -1088,7 +1107,7 @@ function waiterPos() {
         openSettleModal() {
             if (this.combinedItems.length === 0) return;
             this.settlePaymentStatus = (this.activeOrderPaymentStatus === 'Paid') ? 'Paid' : 'Paid';
-            this.tenderAmount = this.grandTotal;
+            this.tenderAmount = this.modalPayableTotal;
             this.settleModalOpen = true;
             if (this.paymentMethod === 'UPI') this.renderUpiQrCode();
         },

@@ -134,7 +134,7 @@
             </div>
         </div>
 
-        <form method="GET" action="{{ route('organization.menu.invoices.download-report') }}" class="p-5">
+        <form method="GET" action="{{ route('organization.menu.invoices.download-report') }}" data-no-live-filter class="p-5">
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5 items-end">
                 <div class="lg:col-span-3">
                     <label class="block text-[11px] font-extrabold uppercase tracking-wider text-slate-600 mb-1.5">From Date</label>
